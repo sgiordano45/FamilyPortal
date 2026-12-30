@@ -36,7 +36,7 @@ export function FormSheet({ title, fields, value = {}, onSave, onClose, onDelete
   </form><//>`;
 }
 export function Field({ f, v, set }) {
-  const id = 'f-' + f.k;
+  const id = (f.type === 'toggle' ? 's-' : 'f-') + f.k;
   if (f.type === 'toggle') return html`<label class="toggle" for=${id}><span>${f.label}${f.hint && html`<small>${f.hint}</small>`}</span><input id=${id} type="checkbox" role="switch" checked=${!!v} onChange=${e => set(e.target.checked)}/></label>`;
   if (f.type === 'pick') return html`<fieldset class="pick"><legend>${f.label}</legend><div>${f.options.map(([val, text, c]) => html`<button type="button" aria-pressed=${(v ?? '') === val} data-c=${c || ''} onClick=${() => set(val)}>${text}</button>`)}</div></fieldset>`;
   if (f.type === 'every') return html`<div class="field"><label for=${id}>${f.label}</label><div class="row2"><input id=${id} type="number" inputmode="numeric" min="1" max="99" value=${v?.every ?? 1} onInput=${e => set({ ...v, every: Math.max(1, Math.min(99, +e.target.value || 1)) })}/><select aria-label="Unit" value=${v?.unit || 'month'} onChange=${e => set({ ...v, unit: e.target.value })}>${['day', 'week', 'month', 'year'].map(u => html`<option value=${u}>${u}s</option>`)}</select></div></div>`;

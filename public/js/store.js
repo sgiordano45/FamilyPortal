@@ -5,7 +5,7 @@ import { uid } from './shared/voice.js';
 export { uid };
 
 export const isDemo = !firebaseConfig;
-export const store = { ready: false, auth: 'loading', docs: [], events: [], calendars: [], me: null, household: null, error: '', online: true };
+export const store = { ready: false, auth: 'loading', docs: [], events: [], calendars: [], me: null, household: null, error: '', invites: [], owner: false };
 const subs = new Set();
 export const subscribe = f => (subs.add(f), () => subs.delete(f));
 let queued = false;
@@ -45,7 +45,7 @@ export const save = (id, patch, message) => commit([{ id, patch }], message);
 export const create = (patch, message) => { const id = uid(); commit([{ id, patch }], message); return id; };
 export const remove = (id, message) => commit([{ id, del: true }], message);
 export const call = (name, data) => backend.call(name, data);
-export const auth = { signIn: () => backend.signIn(), signOut: () => backend.signOut(), start: d => backend.startHousehold(d), pushOn: () => backend.pushOn() };
+export const auth = { signIn: () => backend.signIn(), signOut: () => backend.signOut(), start: d => backend.startHousehold(d), pushOn: () => backend.pushOn(), addPerson: v => backend.addPerson(v), invite: (e, on) => backend.invite(e, on) };
 
 export async function boot() {
   backend = isDemo ? (await import('./backend-demo.js')).default : (await import('./backend-firebase.js')).default;

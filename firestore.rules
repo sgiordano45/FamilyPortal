@@ -1,19 +1,28 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function email() { return request.auth.token.email.lower(); }
     function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
-    function member() { return signedIn() && email() in get(/databases/$(database)/documents/family/main).data.emails; }
-    function goodList(d) { return d.keys().hasOnly(['emails']) && d.emails is list && d.emails.size() > 0 && d.emails.size() <= 8 && email() in d.emails; }
+    function email() { return request.auth.token.email.lower(); }
+    function owner() { return signedIn() && get(/databases/$(database)/documents/config/main).data.owner == email(); }
+    function goodHome(d) { return d.keys().hasOnly(['emails', 'created']) && d.emails is list && d.emails.size() > 0 && d.emails.size() <= 8 && email() in d.emails; }
 
-    match /family/main {
-      // Someone signed in may learn that no household exists yet, and be the one to create it. After that it is closed.
-      allow get: if signedIn() && (resource == null || email() in resource.data.emails);
-      allow create: if signedIn() && goodList(request.resource.data);
-      allow update: if member() && goodList(request.resource.data);
+    // The first person to sign in becomes the owner, who decides which friends may start a household.
+    match /config/main {
+      allow get: if signedIn() && (resource == null || resource.data.owner == email());
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['owner']) && request.resource.data.owner == email();
+    }
+    match /invites/{who} {
+      allow get: if signedIn() && who == email();
+      allow list, create, delete: if owner();
+    }
+    match /households/{hid} {
+      function member() { return signedIn() && email() in get(/databases/$(database)/documents/households/$(hid)).data.emails; }
+      allow get, list: if signedIn() && email() in resource.data.emails;
+      allow create: if signedIn() && goodHome(request.resource.data) && (exists(/databases/$(database)/documents/invites/$(email())) || owner());
+      allow update: if signedIn() && email() in resource.data.emails && goodHome(request.resource.data);
       match /docs/{id} { allow read, write: if member(); }
       match /shared/{id} { allow read: if member(); }   // written only by functions
-      // /private (Google tokens, Siri keys) has no rule, so no app can read it.
+      // /private holds Google tokens. It has no rule, so no app can read it. Nor can any app read /voiceKeys or /oauth.
     }
   }
 }

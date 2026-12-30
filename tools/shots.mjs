@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core'; import http from 'node:http'; import { readFile } from 'node:fs/promises'; import { extname } from 'node:path';
 const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const srv = http.createServer(async (q, r) => { const p = q.url.split('?')[0]; try { const b = await readFile('public' + (p === '/' ? '/index.html' : p)); r.writeHead(200, { 'content-type': T[extname(p)] || 'text/html' }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(5055);
+const srv = http.createServer(async (q, r) => { const p = q.url.split('?')[0]; try { const b = p === '/firebase-config.js' ? 'export const firebaseConfig = null, vapidKey = "", region = "", emulators = false;' : await readFile('public' + (p === '/' ? '/index.html' : p)); r.writeHead(200, { 'content-type': T[extname(p)] || 'text/html' }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(5055);
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errs = []; const out = process.argv[2];
 for (const [n, s] of [[180, 'icon-180'], [192, 'icon-192'], [512, 'icon-512']]) { const c = await b.newPage({ viewport: { width: n, height: n } }); await c.goto('http://localhost:5055/icons/icon.svg'); await c.screenshot({ path: `public/icons/${s}.png` }); await c.close(); }

@@ -8,11 +8,14 @@ const auth = fb.getAuth(app), fns = fb.getFunctions(app, region);
 // Everything is cached on the device, so lists open and can be checked off with no signal in the store.
 const db = fb.initializeFirestore(app, { localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }) });
 if (emulators) { fb.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); fb.connectFirestoreEmulator(db, '127.0.0.1', 8080); fb.connectFunctionsEmulator(fns, '127.0.0.1', 5001); }
-const home = fb.doc(db, 'family', 'main'), docsRef = fb.collection(home, 'docs'), ref = id => fb.doc(docsRef, id);
-let stops = [];
+const at = (...path) => fb.doc(db, ...path), households = fb.collection(db, 'households');
+let home = null, stops = [];
+const ref = id => fb.doc(home, 'docs', id);
+const newId = () => fb.doc(households).id;
 
-function listen(user) {
-  stops.forEach(f => f());
+function listen(user, hid) {
+  stops.forEach(f => f()); home = at('households', hid);
+  const docsRef = fb.collection(home, 'docs');
   const lost = e => { console.error(e); if (e.code === 'permission-denied') changed({ auth: 'denied', ready: false }); };
   stops = [
     fb.onSnapshot(docsRef, snap => {
@@ -23,11 +26,25 @@ function listen(user) {
     fb.onSnapshot(fb.doc(home, 'shared', 'calendar'), s => { const c = s.data() || {}; changed({ events: c.events || [], calendars: c.calendars || [], calendarProblem: c.problem || '' }); }, lost),
   ];
 }
+const can = p => p.then(d => d.exists(), e => { if (e.code === 'permission-denied') return false; throw e; });
 async function enter(user) {
-  if (!user) { stops.forEach(f => f()); stops = []; return changed({ auth: 'out', user: null, docs: [], events: [], calendars: [], ready: false }); }
+  stops.forEach(f => f()); stops = [];
+  if (!user) return changed({ auth: 'out', user: null, docs: [], events: [], calendars: [], invites: [], owner: false, ready: false });
   changed({ user, error: '' });
-  try { const h = await fb.getDoc(home); if (h.exists()) listen(user); else changed({ auth: 'new' }); }
-  catch (e) { if (e.code === 'permission-denied') changed({ auth: 'denied' }); else { listen(user); if (!store.ready) changed({ error: "You're offline. The portal will open when you reconnect." }); } }
+  const email = user.email.toLowerCase(), key = 'home-' + user.uid;
+  try {
+    const mine = (await fb.getDocs(fb.query(households, fb.where('emails', 'array-contains', email)))).docs.sort((a, b) => (a.data().created || '').localeCompare(b.data().created || ''));
+    if (mine.length) { localStorage.setItem(key, mine[0].id); listen(user, mine[0].id); }
+    const owned = await fb.getDoc(at('config', 'main')).then(d => d.exists() ? 'me' : 'nobody', e => { if (e.code === 'permission-denied') return 'other'; throw e; });
+    if (owned === 'me') { changed({ owner: true }); stops.push(fb.onSnapshot(fb.collection(db, 'invites'), s => changed({ invites: s.docs.map(d => d.id) }), console.error)); }
+    if (!mine.length) changed({ auth: owned !== 'other' || await can(fb.getDoc(at('invites', email))) ? 'new' : 'denied', first: owned === 'nobody' });
+  } catch (e) {
+    console.error(e);
+    // Anyone signed in may look for their own household, so a refusal means the rules aren't in place.
+    if (e.code === 'permission-denied') return changed({ auth: 'setup' });
+    const saved = localStorage.getItem(key);
+    if (saved) { if (!store.ready) listen(user, saved); } else changed({ auth: 'wait', error: "You're offline. Open the portal again when you're connected." });
+  }
 }
 const MESSAGES = { 'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups and try again.', 'auth/unauthorized-domain': "This web address isn't on the Firebase project's list of authorized domains yet." };
 export default {
@@ -40,13 +57,27 @@ export default {
   async startHousehold({ name1, name2, email2 }) {
     const mine = store.user.email.toLowerCase(), other = email2.trim().toLowerCase();
     if (mine === other) throw new Error("Enter your partner's email, not your own.");
-    await fb.setDoc(home, { emails: [mine, other] });
+    if (store.first) { await fb.setDoc(at('config', 'main'), { owner: mine }); }
+    const hid = newId(); home = at('households', hid);
+    await fb.setDoc(home, { emails: [mine, other], created: new Date().toISOString() });
     const b = fb.writeBatch(db), put = ({ id, ...d }) => b.set(ref(id), d);
     put({ id: 'member-1', kind: 'member', name: name1.trim(), email: mine, color: 'blue', order: 0 });
     put({ id: 'member-2', kind: 'member', name: name2.trim(), email: other, color: 'coral', order: 1 });
     put({ id: 'settings', kind: 'settings', daily: true, dailyAt: '07:00', weekly: true, weeklyDay: 0, weeklyAt: '17:00', email: true, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     starterPortals().forEach(put);
-    await b.commit(); listen(store.user);
+    await b.commit(); await enter(store.user);
+  },
+  async addPerson({ name, email, color }) {
+    const e = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(e)) throw new Error('Enter their Google email address.');
+    await fb.setDoc(home, { emails: fb.arrayUnion(e) }, { merge: true });
+    await fb.setDoc(ref('member-' + newId()), { kind: 'member', name: name.trim(), email: e, color, order: 9 });
+  },
+  async invite(email, on) {
+    const e = email.trim().toLowerCase(), b = fb.writeBatch(db);
+    if (!/^\S+@\S+\.\S+$/.test(e)) throw new Error('Enter their Google email address.');
+    if (on) b.set(at('invites', e), { on: true }); else b.delete(at('invites', e));
+    await b.commit();
   },
   async write(ops) {
     // Not awaited one by one: offline, a commit waits for the connection while the screen updates at once.
@@ -59,7 +90,7 @@ export default {
     await Promise.all(jobs);
   },
   async call(name, data) {
-    try { return (await fb.httpsCallable(fns, name)(data)).data; }
+    try { return (await fb.httpsCallable(fns, name)({ ...data, hid: home.id })).data; }
     catch (e) { throw new Error(['functions/internal', 'functions/unavailable', 'functions/not-found'].includes(e.code) ? "The server didn't answer. Check your connection and try again." : e.message); }
   },
   async pushOn() {

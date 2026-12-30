@@ -23,6 +23,8 @@ export default {
     if (name === 'addEvent') { changed({ events: [...store.events, { id: uid(), ...data, cal: data.calendarName, color: data.color }] }); persist(); return {}; }
     throw new Error({ importRecipe: 'Importing from a link starts working once the portal is live. In this preview, paste the recipe text instead.' }[name] || 'This starts working once the portal is live.');
   },
+  async addPerson({ name, color }) { await this.write([{ id: uid(), patch: { kind: 'member', name: name.trim(), color, order: 9 } }]); },
+  async invite() {},
   async signIn() {}, async signOut() {}, async startHousehold() {},
   async pushOn() { throw new Error('Notifications start working once the portal is live and installed on your phone.'); },
 };

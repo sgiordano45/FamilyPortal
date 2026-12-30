@@ -23,15 +23,15 @@ const G = { secrets: [GOOGLE_CLIENT_SECRET] };
 
 /** A callable that only household members can use. */
 const member = (opts, f) => onCall(opts, async req => {
-  try { return await f(await core.memberFor(db, req.auth?.token), req.data || {}); }
+  try { return await f(await core.memberFor(db, req.auth?.token, req.data?.hid), req.data || {}); }
   catch (e) { if (e instanceof core.Oops) throw new HttpsError('failed-precondition', e.message); console.error(e); throw new HttpsError('internal', 'Something went wrong on the server.'); }
 });
 export const createVoiceKey = member({}, async me => ({ key: await core.createVoiceKey(db, me), url: fnUrl('siri') }));
 export const importRecipe = member({ timeoutSeconds: 60 }, async (_, d) => ({ recipe: await core.importRecipe(d.url, { fetch }) }));
 export const googleStart = member(G, async me => ({ url: await core.googleStart(db, me, google()) }));
-export const listCalendars = member(G, async () => ({ calendars: await core.listCalendars(db, google()) }));
-export const chooseCalendars = member({ ...G, timeoutSeconds: 120 }, async (_, d) => { await core.chooseCalendars(db, d.calendars, google()); return {}; });
-export const addEvent = member(G, async (_, d) => { await core.addEvent(db, d, google()); return {}; });
+export const listCalendars = member(G, async me => ({ calendars: await core.listCalendars(db, me.hid, google()) }));
+export const chooseCalendars = member({ ...G, timeoutSeconds: 120 }, async (me, d) => { await core.chooseCalendars(db, me.hid, d.calendars, google()); return {}; });
+export const addEvent = member(G, async (me, d) => { await core.addEvent(db, me.hid, d, google()); return {}; });
 
 export const googleCallback = onRequest({ ...G, invoker: 'public' }, async (req, res) => {
   try { await core.googleFinish(db, { code: String(req.query.code || ''), state: String(req.query.state || '') }, google()); res.redirect(PORTAL_URL.value() + '#prefs'); }
@@ -46,8 +46,7 @@ export const siri = onRequest({ invoker: 'public' }, async (req, res) => {
 });
 // One schedule does both jobs, because each Cloud Scheduler job counts toward the free three.
 export const tick = onSchedule({ schedule: 'every 15 minutes', secrets: [GOOGLE_CLIENT_SECRET, RESEND_KEY], timeoutSeconds: 300 }, async () => {
-  await core.syncCalendars(db, google()).catch(e => console.error('calendar sync', e.message));
-  await core.sendDigests(db, {
+  const deliver = {
     url: PORTAL_URL.value(),
     async push(token, data) {
       try { await getMessaging().send({ token, data, webpush: { headers: { Urgency: 'high', TTL: '21600' } } }); return false; }
@@ -58,5 +57,6 @@ export const tick = onSchedule({ schedule: 'every 15 minutes', secrets: [GOOGLE_
       const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${RESEND_KEY.value()}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: MAIL_FROM.value(), to: [to], subject, html }) });
       if (!r.ok) throw new Error(`Resend ${r.status}: ${(await r.text()).slice(0, 200)}`);
     },
-  });
+  };
+  await core.everyHousehold(db, [hid => core.syncCalendars(db, hid, google()), hid => core.sendDigests(db, hid, deliver)]);
 });
