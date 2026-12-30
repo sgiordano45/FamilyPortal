@@ -1,0 +1,7 @@
+node_modules/
+functions/shared/
+functions/.env*
+!functions/.env.demo-family
+*.log
+.firebase/
+functions/.secret.local

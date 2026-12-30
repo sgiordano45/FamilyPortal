@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function email() { return request.auth.token.email.lower(); }
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function member() { return signedIn() && email() in get(/databases/$(database)/documents/family/main).data.emails; }
+    function goodList(d) { return d.keys().hasOnly(['emails']) && d.emails is list && d.emails.size() > 0 && d.emails.size() <= 8 && email() in d.emails; }
+
+    match /family/main {
+      // Someone signed in may learn that no household exists yet, and be the one to create it. After that it is closed.
+      allow get: if signedIn() && (resource == null || email() in resource.data.emails);
+      allow create: if signedIn() && goodList(request.resource.data);
+      allow update: if member() && goodList(request.resource.data);
+      match /docs/{id} { allow read, write: if member(); }
+      match /shared/{id} { allow read: if member(); }   // written only by functions
+      // /private (Google tokens, Siri keys) has no rule, so no app can read it.
+    }
+  }
+}

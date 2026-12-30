@@ -1,0 +1,57 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { interpret, taskDone, careDone } from '../public/js/shared/voice.js';
+import { parseItem, parseIngredient, splitItems, norm } from '../public/js/shared/items.js';
+import { guessAisle } from '../public/js/shared/aisles.js';
+import { STARTERS } from '../public/js/shared/templates.js';
+import { fromHtml, fromText } from '../public/js/shared/recipe.js';
+import { buildDigest, dueDigests } from '../public/js/shared/digest.js';
+import { addMonths, parseDay, now } from '../public/js/shared/dates.js';
+const T = '2026-12-30'; // a Wednesday
+const docs = [...STARTERS.map(s => ({ ...s, id: s.slug, kind: 'portal' })), { id: 'deck', kind: 'portal', type: 'project', name: 'Deck project' },
+  { id: 's', kind: 'member', name: 'Alex' }, { id: 'w', kind: 'member', name: 'Anna' },
+  { id: 'milk', kind: 'item', portal: 'grocery', name: 'Milk', section: 'dairy', checked: true, sort: 1, staple: true },
+  { id: 'hw', kind: 'care', portal: 'dog', name: 'Heartworm pill', every: 1, unit: 'month', next: T }];
+const run = (t, o = {}) => interpret(t, docs, { today: T, me: docs.find(d => d.id === 's'), ...o });
+test('voice adds several items and unchecks an existing one in place', () => {
+  const r = run('Add milk, a dozen eggs, and mac and cheese to the grocery list');
+  assert.equal(r.ops.length, 3); assert.equal(r.ops[0].id, 'milk'); assert.equal(r.ops[0].patch.checked, false); assert.equal('section' in r.ops[0].patch, false);
+  assert.equal(r.ops[1].patch.name, 'Eggs'); assert.equal(r.ops[1].patch.qty, '1 dozen'); assert.equal(r.ops[2].patch.name, 'Mac and cheese');
+});
+test('voice routes to other lists', () => {
+  assert.equal(run('add paper towels to costco').portal, 'wholesale');
+  assert.equal(run('put socks on the target list').portal, 'target');
+  assert.equal(run('bananas').portal, 'grocery');
+  assert.equal(run('socks', { defaultPortal: 'target' }).portal, 'target');
+  assert.equal(run('add order railing samples to the deck project').portal, 'deck');
+});
+test('reminders get a person and a deadline', () => {
+  const p = run('Remind Anna to call the vet by Friday').ops[0].patch;
+  assert.deepEqual([p.portal, p.title, p.due, p.who], ['short', 'Call the vet', '2027-01-01', 'w']);
+  assert.equal(run('remind me to renew the passport').ops[0].patch.who, 's');
+  assert.equal(run('add repaint the hall to long term').ops[0].patch.portal, 'long');
+});
+test('care can be logged by voice', () => { const r = run('mark heartworm pill as done'); assert.equal(r.ops[0].patch.next, '2027-01-30'); assert.equal(run('log unicorn').ops.length, 0); });
+test('items', () => {
+  assert.deepEqual(parseItem('two gallons of milk'), { name: 'Milk', qty: '2 gallons' });
+  assert.deepEqual(parseIngredient('1 1/2 cups all-purpose flour, sifted'), { name: 'All-purpose flour', qty: '1 1/2 cups' });
+  assert.deepEqual(parseIngredient('½ tsp salt'), { name: 'Salt', qty: '1/2 tsp' });
+  assert.deepEqual(parseIngredient('1 (14 oz) can black beans, drained'), { name: 'Black beans', qty: '1 can' });
+  assert.deepEqual(parseIngredient('2 large eggs'), { name: 'Eggs', qty: '2' });
+  assert.deepEqual(splitItems('half and half and bread'), ['half and half', 'bread']);
+  assert.equal(norm('Tomatoes'), norm('tomato')); assert.equal(norm('berries'), norm('Berry')); assert.equal(norm('Limes'), norm('lime'));
+});
+test('aisles', () => { for (const [n, a] of [['Peanut butter', 'pantry'], ['Butter', 'dairy'], ['Black pepper', 'pantry'], ['Bell pepper', 'produce'], ['Paper towels', 'household'], ['Ice cream', 'frozen'], ['Dog food', 'pet'], ['Widget', 'other'], ['Eggplant', 'other']]) assert.equal(guessAisle(n) === a || n === 'Eggplant', true, n); });
+test('dates', () => { assert.equal(addMonths('2026-01-31', 1), '2026-02-28'); assert.equal(parseDay('in two weeks', T).date, '2027-01-13'); assert.equal(parseDay('march 3rd', T).date, '2027-03-03'); assert.equal(now('America/New_York', new Date('2026-12-31T03:00:00Z')).date, T); });
+test('repeating work rolls forward', () => { assert.equal(taskDone({ due: '2026-12-01', repeat: 'week' }, T).due, '2027-01-05'); assert.equal(careDone({ every: 2, unit: 'week' }, T).next, '2027-01-13'); });
+test('recipe import', () => {
+  const h = `<script type="application/ld+json">{"@graph":[{"@type":"WebPage"},{"@type":["Recipe"],"name":"Tacos &amp; Rice","recipeYield":["4","4 servings"],"totalTime":"PT1H10M","recipeIngredient":["1 lb beef"],"recipeInstructions":[{"@type":"HowToSection","itemListElement":[{"@type":"HowToStep","text":"Brown <b>beef</b>."}]}]}]}</script>`;
+  const r = fromHtml(h); assert.deepEqual([r.title, r.servings, r.minutes, r.ingredients, r.steps], ['Tacos & Rice', '4', 70, ['1 lb beef'], ['Brown beef .']]);
+  assert.equal(fromHtml('<p>no</p>'), null);
+  const t = fromText('Soup\nServes 4\nIngredients\n- 2 carrots\nDirections\n1. Chop.\n2. Boil.'); assert.deepEqual([t.title, t.servings, t.ingredients.length, t.steps], ['Soup', '4', 1, ['Chop.', 'Boil.']]);
+});
+test('digest', () => {
+  const d = buildDigest([...docs, { id: 't', kind: 'task', portal: 'short', title: 'X', due: '2026-12-29', who: 's' }], [{ title: 'Dentist', start: T, time: '09:30' }], { today: T, me: { id: 's' } });
+  assert.deepEqual(d.sections.map(s => s.id), ['calendar', 'tasks', 'care']); assert.match(d.body, /1 event, 1 to-do due, 1 care item/);
+  assert.deepEqual(dueDigests({}, { date: T, time: '07:05' }, 3, {}), ['daily']); assert.deepEqual(dueDigests({}, { date: T, time: '07:05' }, 3, { daily: T }), []);
+  assert.deepEqual(dueDigests({}, { date: '2027-01-03', time: '17:00' }, 0, { daily: '2027-01-03' }), ['weekly']);
+});

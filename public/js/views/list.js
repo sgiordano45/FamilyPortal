@@ -1,0 +1,61 @@
+import { html, useState, useEffect, Head, Btn, Check, Icon, FormSheet, Sheet, AddBar, Empty, plural } from '../ui.js';
+import { store, kind, commit, save, remove, notify, uid } from '../store.js';
+import { interpret } from '../shared/voice.js';
+import { sectionFor } from '../shared/aisles.js';
+
+export const itemOps = (portal, text) => interpret(text, store.docs, { me: store.me, defaultPortal: portal.id });
+/** Adds typed text to exactly this list, even when an item's name sounds like another list. */
+export function addTo(portal, text) {
+  const r = interpret(text.replace(/^add\s+/i, ''), store.docs.filter(d => d.kind !== 'portal' || d.id === portal.id).filter(d => d.kind !== 'care' && d.kind !== 'task'), { me: store.me, defaultPortal: portal.id });
+  if (!r.ops.length) { notify(r.speech); return false; }
+  commit(r.ops, r.speech);
+}
+const flag = (k, v) => { try { return v === undefined ? localStorage.getItem(k) === '1' : localStorage.setItem(k, v ? '1' : '0'); } catch { return false; } };
+
+export function ListView({ p }) {
+  const [shop, setShop] = useState(() => flag('shop-' + p.id));
+  const [edit, setEdit] = useState(null), [aisles, setAisles] = useState(false), [cart, setCart] = useState(false), [more, setMore] = useState(false);
+  const items = kind('item', p.id).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const left = items.filter(i => !i.checked), done = items.filter(i => i.checked);
+  const staples = items.filter(i => i.staple), off = staples.filter(i => i.checked);
+  const known = new Set((p.sections || []).map(s => s.id));
+  const groups = [...(p.sections || []).map(s => ({ ...s, items: items.filter(i => i.section === s.id) })), { id: '', name: 'Not sorted yet', items: items.filter(i => !known.has(i.section)) }];
+  const mode = on => { flag('shop-' + p.id, on); setShop(on); setCart(false); scrollTo(0, 0); };
+  useEffect(() => { if (!shop) return; let lock; navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {}); return () => lock?.release(); }, [shop]);
+  const toggle = i => save(i.id, { checked: !i.checked }, i.checked ? null : `${i.name} checked off`);
+  const uncheckStaples = () => commit(off.map(i => ({ id: i.id, patch: { checked: false } })), `${plural(off.length, 'staple')} back on the list`);
+
+  if (shop) return html`<div class="shop" data-c=${p.color}>
+    <div class="shop-top"><div class="wrap"><div><h1>${left.length ? `${left.length} to get` : 'All done'}</h1><p>${done.length} in the cart</p></div><${Btn} kind="solid" onClick=${() => mode(false)}>End trip<//></div><div class="bar" role="img" aria-label=${`${done.length} of ${items.length} checked`}><i style=${{ width: `${items.length ? done.length / items.length * 100 : 0}%` }}></i></div></div>
+    <main class="wrap">${groups.map(g => { const open = g.items.filter(i => !i.checked); return open.length > 0 && html`<section key=${g.id} class="aisle"><h2>${g.name}<span>${open.length}</span></h2><ul>${open.map(i => html`<${Row} key=${i.id} i=${i} toggle=${toggle} big/>`)}</ul></section>`; })}
+    ${!left.length && html`<${Empty} title="Everything is in the cart">End the trip when you're through the checkout.<//>`}
+    ${done.length > 0 && html`<section class="cart"><${Btn} icon=${cart ? 'chevron-up' : 'chevron-down'} onClick=${() => setCart(!cart)}>${cart ? 'Hide' : 'Show'} checked items (${done.length})<//>${cart && html`<ul>${done.map(i => html`<${Row} key=${i.id} i=${i} toggle=${toggle} big/>`)}</ul>`}</section>`}</main></div>`;
+
+  return html`<${Head} p=${p} sub=${left.length ? `${plural(left.length, 'item')} to get` : 'Nothing to get'}><${Btn} kind="solid" icon="shopping-cart" onClick=${() => mode(true)}>Shop<//><//>
+  <main class="wrap">
+    <${AddBar} placeholder="Add milk, eggs, 2 lb chicken" onAdd=${t => addTo(p, t)}/>
+    <div class="tools"><${Btn} kind="staple" icon="star" disabled=${!off.length} onClick=${uncheckStaples}>${off.length ? `Uncheck ${plural(off.length, 'staple')}` : staples.length ? 'All staples are on the list' : 'No staples yet'}<//><${Btn} icon="list" onClick=${() => setAisles(true)}>Aisles<//><${Btn} icon="trash-2" label="Clean up the list" onClick=${() => setMore(true)}/></div>
+    ${!items.length && html`<${Empty} title="This list is empty">Type above, separating items with commas. Each one lands in its aisle.<//>`}
+    <div class="aisles">${groups.map(g => g.items.length > 0 && html`<section key=${g.id} class="aisle" data-c=${p.color}><h2>${g.name}<span>${g.items.filter(i => !i.checked).length || ''}</span></h2><ul>${g.items.map(i => html`<${Row} key=${i.id} i=${i} toggle=${toggle} open=${() => setEdit(i)}/>`)}</ul></section>`)}</div>
+  </main>
+  ${edit && html`<${ItemSheet} i=${edit} p=${p} items=${items} onClose=${() => setEdit(null)}/>`}
+  ${aisles && html`<${AisleSheet} p=${p} items=${items} onClose=${() => setAisles(false)}/>`}
+  ${more && html`<${Sheet} title="Clean up" onClose=${() => setMore(false)}><p>Checked items stay so they're easy to bring back. Clear the one-offs when the list gets long. Staples are kept.</p><div class="sheet-f"><${Btn} kind="main" onClick=${() => { const x = done.filter(i => !i.staple); setMore(false); x.length ? commit(x.map(i => ({ id: i.id, del: true })), `${plural(x.length, 'item')} cleared`) : notify('No checked one-offs to clear'); }}>Clear ${plural(done.filter(i => !i.staple).length, 'checked one-off')}<//><${Btn} onClick=${() => { setMore(false); left.length ? commit(left.map(i => ({ id: i.id, patch: { checked: true } })), 'Everything checked off') : notify('Everything is already checked'); }}>Check everything off<//></div><//>`}`;
+}
+export function Row({ i, toggle, open, big }) {
+  return html`<li class=${'item' + (i.checked ? ' off' : '') + (big ? ' big' : '')} onClick=${big ? () => toggle(i) : undefined}><${Check} on=${i.checked} label=${`${i.checked ? 'Uncheck' : 'Check off'} ${i.name}`} onChange=${() => toggle(i)}/><button type="button" class="item-t" onClick=${big ? undefined : open}><b>${i.name}</b>${i.qty && html`<span class="qty">${i.qty}</span>`}${i.note && html`<small>${i.note}</small>`}</button>${open && html`<button type="button" class=${'star' + (i.staple ? ' on' : '')} aria-pressed=${!!i.staple} aria-label=${`Staple: ${i.name}`} title=${i.staple ? 'Staple' : 'Make this a staple'} onClick=${() => save(i.id, { staple: !i.staple })}><${Icon} n="star" size=${20}/></button>`}</li>`;
+}
+export function ItemSheet({ i, p, items, onClose }) {
+  const has = !!p.sections?.length;
+  const fields = [{ k: 'name', label: 'Item', need: true }, { k: 'qty', label: 'Amount', placeholder: '2 lb' }, { k: 'note', label: 'Note', placeholder: 'Brand, size, which kind' },
+    ...(has ? [{ k: 'section', label: 'Aisle', type: 'select', options: p.sections.map(s => [s.id, s.name]) }, { k: 'staple', label: 'Staple', type: 'toggle', hint: 'Comes back with the staples button' }] : [])];
+  const move = d => { const peers = items.filter(x => x.section === i.section), at = peers.findIndex(x => x.id === i.id), o = peers[at + d]; if (!o) return; const order = [...peers]; [order[at], order[at + d]] = [order[at + d], order[at]]; const slots = peers.map(x => x.sort || 0); const base = Math.min(...slots); commit(order.map((x, n) => ({ id: x.id, patch: { sort: base + n / 1000 } }))); notify(`${i.name} moved ${d < 0 ? 'up' : 'down'}`); };
+  return html`<${FormSheet} title="Edit item" value=${{ ...i, section: i.section || p.sections?.at(-1)?.id || '' }} fields=${fields} onClose=${onClose} onSave=${v => save(i.id, { name: v.name.trim(), qty: v.qty || '', note: v.note || '', section: v.section || '', staple: !!v.staple })} onDelete=${() => remove(i.id, `${i.name} deleted`)} extra=${() => html`<${Btn} icon="chevron-up" label="Move up" onClick=${() => move(-1)}/><${Btn} icon="chevron-down" label="Move down" onClick=${() => move(1)}/>`}/>`;
+}
+function AisleSheet({ p, items, onClose }) {
+  const [s, set] = useState(p.sections || []);
+  const mv = (i, d) => { const a = [...s]; if (!a[i + d]) return; [a[i], a[i + d]] = [a[i + d], a[i]]; set(a); };
+  const done = () => { const keep = s.map(x => ({ ...x, name: x.name.trim() })).filter(x => x.name); const ids = new Set(keep.map(x => x.id)); const np = { ...p, sections: keep };
+    commit([{ id: p.id, patch: { sections: keep } }, ...items.filter(i => !ids.has(i.section)).map(i => ({ id: i.id, patch: { section: sectionFor(np, i.name) } }))], 'Aisles saved'); onClose(); };
+  return html`<${Sheet} title="Aisles, in walking order" onClose=${onClose} foot=${html`<${Btn} kind="main" onClick=${done}>Save aisles<//><${Btn} icon="plus" onClick=${() => set([...s, { id: uid(), name: '' }])}>Add aisle<//>`}><p>Put these in the order you walk the store. Items from an aisle you remove move to the closest match.</p><ul class="edit-list">${s.map((x, i) => html`<li key=${x.id}><input aria-label=${`Aisle ${i + 1}`} value=${x.name} placeholder="Aisle 4, Baking" onInput=${e => set(s.with(i, { ...x, name: e.target.value }))}/><${Btn} icon="chevron-up" label="Move up" disabled=${!i} onClick=${() => mv(i, -1)}/><${Btn} icon="chevron-down" label="Move down" disabled=${i === s.length - 1} onClick=${() => mv(i, 1)}/><${Btn} icon="x" label=${`Remove ${x.name}`} onClick=${() => set(s.filter(y => y !== x))}/></li>`)}</ul><//>`;
+}

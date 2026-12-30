@@ -1,0 +1,37 @@
+import { chromium } from 'playwright-core'; import http from 'node:http'; import { readFile } from 'node:fs/promises'; import { extname } from 'node:path';
+const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const srv = http.createServer(async (q, r) => { const p = q.url.split('?')[0]; try { const b = await readFile('public' + (p === '/' ? '/index.html' : p)); r.writeHead(200, { 'content-type': T[extname(p)] || 'text/html' }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(5055);
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const errs = []; const out = process.argv[2];
+for (const [n, s] of [[180, 'icon-180'], [192, 'icon-192'], [512, 'icon-512']]) { const c = await b.newPage({ viewport: { width: n, height: n } }); await c.goto('http://localhost:5055/icons/icon.svg'); await c.screenshot({ path: `public/icons/${s}.png` }); await c.close(); }
+const mk = async (w, h, scheme) => { const c = await b.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, hasTouch: w < 500 }); const p = await c.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/fonts|ERR_|Failed to load/.test(m.text()) && errs.push(m.text())); return p; };
+const p = await mk(390, 844, 'light'); await p.goto('http://localhost:5055/');
+await p.waitForSelector('.hero', { timeout: 8000 }).catch(e => { console.log(errs); process.exit(1); }); const shot = n => p.screenshot({ path: `${out}/${n}.png` });
+const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) process.exitCode = 1; };
+const wide = async n => ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll: ${n}`);
+await shot('today'); await wide('today');
+await p.fill('#add-box', 'add milk, two pounds of carrots and paper towels to the grocery list'); await p.keyboard.press('Enter'); await p.waitForTimeout(150); ok(/Added/.test(await p.textContent('.toast')), 'quick add toast: ' + await p.textContent('.toast span'));
+for (const h of ['p-grocery', 'p-wholesale', 'p-amazon', 'p-short', 'p-long', 'p-calendar', 'p-meals', 'p-recipes', 'p-dog', 'p-deck', 'all', 'prefs']) { await p.goto('http://localhost:5055/#' + h); await p.waitForTimeout(250); await shot(h); await wide(h); }
+await p.goto('http://localhost:5055/#p-grocery'); await p.waitForTimeout(150);
+const order = () => p.$$eval('.aisle', a => a.map(s => s.querySelector('h2').firstChild.textContent + ':' + [...s.querySelectorAll('.item-t b')].map(x => x.textContent).join('|')).join('\n'));
+const before = await order(); ok(/Carrots/.test(before.split('\n')[0]), 'carrots went to Produce');
+await p.click('.staple'); await p.waitForTimeout(100); ok(await p.$$eval('.item', x => x.filter(i => i.querySelector('.star.on') && i.classList.contains('off')).length) === 0, 'one tap unchecks all staples'); ok(await order() === before, 'positions unchanged after unchecking staples');
+ok(await p.$$eval('.item.off', x => x.length) > 0, 'other checked items stay checked');
+await p.click('text=Undo'); await p.waitForTimeout(100); ok(await p.isEnabled('.staple'), 'undo restores staples');
+await p.click('.head >> text=Shop'); await p.waitForTimeout(150); ok(!(await order()).includes('Bacon'), 'shopping mode hides checked');
+await p.click('.item.big >> nth=0'); await p.waitForTimeout(150); ok(!(await order()).includes('Bananas'), 'checked item disappears'); await shot('shop');
+await p.click('text=Show checked items'); await p.click('.cart .item:has-text("Bananas")'); await p.waitForTimeout(100); ok((await order()).split('\n')[0].startsWith('Produce:Bananas'), 'unchecked item returns to first in Produce');
+await p.click('text=End trip'); await p.waitForTimeout(100); ok(await order() === before, 'full list order identical after the trip');
+await p.click('.item-t:has-text("Avocados")'); await p.waitForTimeout(150); await shot('sheet-item'); await p.click('dialog [aria-label="Close"]');
+await p.click('text=Aisles'); await p.waitForTimeout(100); await shot('sheet-aisles'); await p.click('dialog [aria-label="Close"]');
+await p.goto('http://localhost:5055/#p-meals'); await p.click('text=Shop for this week'); await p.waitForTimeout(150); await shot('sheet-shop'); await p.click('dialog >> text=/^Add \\d+/'); await p.waitForTimeout(100); ok(/ingredients? added/.test(await p.textContent('.toast')), 'week ingredients added');
+await p.goto('http://localhost:5055/#p-recipes'); await p.click('.head >> text=Import'); await p.fill('#imp', 'Pancakes\nIngredients\n2 cups flour\n2 eggs\nSteps\nMix.\nFry.'); await p.click('dialog >> text=/^Import$/'); await p.waitForTimeout(150); await shot('sheet-recipe'); await p.click('text=Save recipe'); await p.waitForTimeout(200); ok(await p.textContent('h1') === 'Pancakes', 'pasted recipe opens'); await shot('recipe');
+await p.goto('http://localhost:5055/#p-short'); await p.fill('#add-box', 'Call the vet tomorrow'); await p.keyboard.press('Enter'); await p.waitForTimeout(100); ok((await p.textContent('main')).includes('Call the vet'), 'to-do added');
+await p.click('[aria-label="Finish Take the bins out"]'); await p.waitForTimeout(100); ok(/Next one/.test(await p.textContent('.toast')), 'repeating to-do rolls');
+await p.goto('http://localhost:5055/#p-dog'); await p.click('.item:has-text("Breakfast") >> text=Done'); await p.waitForTimeout(100); ok(/Tomorrow/.test(await p.textContent('.toast')), 'care logged');
+await p.goto('http://localhost:5055/#all'); await p.click('.temps >> text=Vacation'); await p.waitForTimeout(100); await p.fill('#f-name', 'Maine trip'); await p.fill('#f-target', '2027-07-01'); await p.click('text=Create portal'); await p.waitForTimeout(200); ok((await p.textContent('h1')) === 'Maine trip', 'vacation portal made'); await shot('trip');
+await p.goto('http://localhost:5055/#all'); await p.click('text=Arrange'); await p.click('[aria-label="Archive Maine trip"]'); await p.waitForTimeout(100); await p.click('text=Restore'); await p.waitForTimeout(100); ok(await p.$('[aria-label="Archive Maine trip"]'), 'archive and restore');
+await p.goto('http://localhost:5055/#p-calendar'); await p.click('.head >> text=Add'); await p.waitForTimeout(100); await p.fill('#f-title', 'Vet'); await p.click('dialog >> text=Save'); await p.waitForTimeout(100); ok((await p.textContent('.agenda')).includes('Vet'), 'event added');
+await p.reload(); await p.waitForTimeout(200); ok((await p.textContent('.agenda')).includes('Vet'), 'saved after reload');
+const w = await mk(1280, 860, 'dark'); await w.goto('http://localhost:5055/'); await w.waitForSelector('.hero'); await w.waitForTimeout(400); await w.screenshot({ path: `${out}/wide-today.png` }); await w.goto('http://localhost:5055/#p-grocery'); await w.waitForTimeout(200); await w.screenshot({ path: `${out}/wide-grocery.png` });
+console.log('page errors:', errs); await b.close(); srv.close();
