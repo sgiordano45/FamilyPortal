@@ -12,7 +12,9 @@
     "vendor": "esbuild tools/firebase-entry.js --bundle --format=esm --minify --target=safari16.4 --legal-comments=none --outfile=public/js/vendor-firebase.js",
     "test": "node --test test/*.test.js",
     "test:server": "firebase emulators:exec --project demo-family --only firestore 'node --test test/server.emu.js'",
-    "test:app": "firebase emulators:exec --project demo-family 'node test/two-people.emu.mjs'"
+    "test:app": "firebase emulators:exec --project demo-family 'node test/two-people.emu.mjs'",
+    "deploy:server": "npx firebase-tools@latest deploy --project familyportal-6334d --only functions",
+    "deploy:rules": "npx firebase-tools@latest deploy --project familyportal-6334d --only firestore:rules"
   },
   "keywords": [],
   "author": "",

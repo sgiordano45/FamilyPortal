@@ -14,7 +14,7 @@ The owner of the Firebase project can still see everyone's data in the Firebase 
 
 1. **Firebase project** on the Blaze plan, with a Firestore database, Google sign-in, and `sgiordano45.github.io` under Authentication > Settings > Authorized domains. Use this project for nothing else, because deploying replaces its Firestore rules.
 2. **Config** is in `public/firebase-config.js`.
-3. **Access rules.** Paste `firestore.rules` into Firestore Database > Rules and publish, or run `npx firebase deploy --only firestore:rules`.
+3. **Access rules.** Paste `firestore.rules` into Firestore Database > Rules and publish, or run `npm run deploy:rules`.
 4. **Sign in right away**, since the first person to do so becomes the owner.
 5. **Site.** Settings > Pages > Source is GitHub Actions. Every push to `main` publishes.
 
@@ -26,9 +26,9 @@ Lists, to-dos, recipes and meals work from here. The server adds Siri, Google Ca
    ```
    npm install --prefix functions
    npx firebase-tools@latest login
-   npx firebase-tools@latest deploy --only functions
+   npm run deploy:server
    ```
-   It asks for the portal's address, the OAuth client ID and secret, the sender address and the Resend key. Answer `none` for a secret you don't have yet, then deploy again once you do.
+   The script names this project, so it can't deploy to whichever one you used last. It asks for the portal's address, the OAuth client ID and secret, the sender address and the Resend key. Answer `none` for a secret you don't have yet, then deploy again once you do.
 9. On each iPhone: Share > Add to Home Screen, open it from there, then turn on notifications and Siri in Settings.
 
 ## Work on it
