@@ -11,7 +11,7 @@ const REGION = 'us-east1'; // keep in step with public/firebase-config.js
 setGlobalOptions({ region: REGION, maxInstances: 3, memory: '256MiB' });
 initializeApp(); const db = getFirestore();
 
-const PORTAL_URL = defineString('PORTAL_URL', { description: 'Where the portal lives, such as https://you.github.io/FamilyPortal/' });
+const PORTAL_URL = defineString('PORTAL_URL', { default: 'https://sgiordano45.github.io/FamilyPortal/' });
 const GOOGLE_CLIENT_ID = defineString('GOOGLE_CLIENT_ID', { default: '' });
 const MAIL_FROM = defineString('MAIL_FROM', { default: '', description: 'Sender on a domain verified in Resend, such as Family portal <family@example.com>' });
 const GOOGLE_CLIENT_SECRET = defineSecret('GOOGLE_CLIENT_SECRET');

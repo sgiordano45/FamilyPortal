@@ -20,17 +20,15 @@ The owner of the Firebase project can still see everyone's data in the Firebase 
 
 Lists, to-dos, recipes and meals work from here. The server adds Siri, Google Calendar, recipe links and digests:
 
-6. **Google Calendar.** In the same project in Google Cloud, enable the Google Calendar API and create a web OAuth client with the redirect address `https://us-east1-familyportal-6334d.cloudfunctions.net/googleCallback`. The **Personal** audience lets only the account that created it connect. For friends to connect theirs, use an External app published to production.
+6. **Google Calendar.** In Google Cloud, enable the Google Calendar API for this project and create a web OAuth client with the redirect address `https://us-east1-familyportal-6334d.cloudfunctions.net/googleCallback`. Under Google Auth Platform > Audience, the status must be **In production**, since access expires after 7 days in Testing. Google shows an "unverified app" warning when someone connects, and allows 100 people in total until the app is verified.
 7. **Email.** In Resend, create a key with sending access only.
 8. **Deploy the server.**
    ```
-   npm install && npm install --prefix functions
-   npx firebase login
-   npx firebase functions:secrets:set GOOGLE_CLIENT_SECRET
-   npx firebase functions:secrets:set RESEND_KEY
-   npx firebase deploy --only functions
+   npm install --prefix functions
+   npx firebase-tools@latest login
+   npx firebase-tools@latest deploy --only functions
    ```
-   It asks for the portal's address (`https://sgiordano45.github.io/FamilyPortal/`), the OAuth client ID and the sender address.
+   It asks for the portal's address, the OAuth client ID and secret, the sender address and the Resend key. Answer `none` for a secret you don't have yet, then deploy again once you do.
 9. On each iPhone: Share > Add to Home Screen, open it from there, then turn on notifications and Siri in Settings.
 
 ## Work on it
