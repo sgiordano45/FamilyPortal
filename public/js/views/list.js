@@ -1,4 +1,4 @@
-import { html, useState, useEffect, Head, Btn, Check, Icon, FormSheet, Sheet, AddBar, Empty, Field, plural } from '../ui.js';
+import { html, useState, useEffect, useRef, Head, Btn, Check, Icon, FormSheet, Sheet, AddBar, Empty, Field, plural } from '../ui.js';
 import { store, kind, commit, save, remove, notify, uid } from '../store.js';
 import { interpret } from '../shared/voice.js';
 import { resort } from '../shared/aisles.js';
@@ -15,7 +15,7 @@ const flag = (k, v) => { try { return v === undefined ? localStorage.getItem(k) 
 
 export function ListView({ p }) {
   const [shop, setShop] = useState(() => flag('shop-' + p.id));
-  const [edit, setEdit] = useState(null), [aisles, setAisles] = useState(false), [cart, setCart] = useState(false), [more, setMore] = useState(false);
+  const [edit, setEdit] = useState(null), [aisles, setAisles] = useState(false), [cart, setCart] = useState(false), [more, setMore] = useState(false), [arrange, setArrange] = useState(null);
   const items = kind('item', p.id).sort((a, b) => (a.sort || 0) - (b.sort || 0));
   const left = items.filter(i => !i.checked), done = items.filter(i => i.checked);
   const staples = items.filter(i => i.staple), off = staples.filter(i => i.checked);
@@ -37,9 +37,10 @@ export function ListView({ p }) {
     <${AddBar} placeholder="Add milk, eggs, 2 lb chicken" onAdd=${t => addTo(p, t)}/>
     <div class="tools"><${Btn} kind="staple" icon="star" disabled=${!off.length} onClick=${uncheckStaples}>${off.length ? `Uncheck ${plural(off.length, 'staple')}` : staples.length ? 'All staples are on the list' : 'No staples yet'}<//><${Btn} icon="list" onClick=${() => setAisles(true)}>Aisles<//><${Btn} icon="trash-2" label="Clean up the list" onClick=${() => setMore(true)}/></div>
     ${!items.length && html`<${Empty} title="This list is empty">Type above, separating items with commas. Each one lands in its aisle.<//>`}
-    <div class="aisles">${groups.map(g => g.items.length > 0 && html`<section key=${g.id} class="aisle" data-c=${p.color}><h2>${g.name}<span>${g.items.filter(i => !i.checked).length || ''}</span></h2><ul>${g.items.map(i => html`<${Row} key=${i.id} i=${i} toggle=${toggle} open=${() => setEdit(i)}/>`)}</ul></section>`)}</div>
+    <div class="aisles">${groups.map(g => g.items.length > 0 && html`<section key=${g.id} class="aisle" data-c=${p.color}><h2>${g.name}<span>${g.items.filter(i => !i.checked).length || ''}</span>${g.items.length > 1 && html`<button type="button" class="grip" aria-label=${`Reorder ${g.name}`} title="Reorder" onClick=${() => setArrange(g)}><${Icon} n="grip-vertical"/></button>`}</h2><ul>${g.items.map(i => html`<${Row} key=${i.id} i=${i} toggle=${toggle} open=${() => setEdit(i)}/>`)}</ul></section>`)}</div>
   </main>
   ${edit && html`<${ItemSheet} i=${edit} p=${p} items=${items} onClose=${() => setEdit(null)}/>`}
+  ${arrange && html`<${ArrangeSheet} g=${arrange} onClose=${() => setArrange(null)}/>`}
   ${aisles && html`<${AisleSheet} p=${p} items=${items} onClose=${() => setAisles(false)}/>`}
   ${more && html`<${Sheet} title="Clean up" onClose=${() => setMore(false)}><p>Checked items stay so they're easy to bring back. Clear the one-offs when the list gets long. Staples are kept.</p><div class="sheet-f"><${Btn} kind="main" onClick=${() => { const x = done.filter(i => !i.staple); setMore(false); x.length ? commit(x.map(i => ({ id: i.id, del: true })), `${plural(x.length, 'item')} cleared`) : notify('No checked one-offs to clear'); }}>Clear ${plural(done.filter(i => !i.staple).length, 'checked one-off')}<//><${Btn} onClick=${() => { setMore(false); left.length ? commit(left.map(i => ({ id: i.id, patch: { checked: true } })), 'Everything checked off') : notify('Everything is already checked'); }}>Check everything off<//></div><//>`}`;
 }
@@ -52,6 +53,22 @@ export function ItemSheet({ i, p, items, onClose }) {
     ...(has ? [{ k: 'section', label: 'Aisle', type: 'select', options: [...(p.sections.some(s => s.id === i.section) ? [] : [['', 'Not sorted yet']]), ...p.sections.map(s => [s.id, s.name])] }, { k: 'staple', label: 'Staple', type: 'toggle', hint: 'Comes back with the staples button' }] : [])];
   const move = d => { const peers = items.filter(x => x.section === i.section), at = peers.findIndex(x => x.id === i.id), o = peers[at + d]; if (!o) return; const order = [...peers]; [order[at], order[at + d]] = [order[at + d], order[at]]; const slots = peers.map(x => x.sort || 0); const base = Math.min(...slots); commit(order.map((x, n) => ({ id: x.id, patch: { sort: base + n / 1000 } }))); notify(`${i.name} moved ${d < 0 ? 'up' : 'down'}`); };
   return html`<${FormSheet} title="Edit item" value=${{ ...i, section: p.sections?.some(s => s.id === i.section) ? i.section : '' }} fields=${fields} onClose=${onClose} onSave=${v => save(i.id, { name: v.name.trim(), qty: v.qty || '', note: v.note || '', section: v.section || '', staple: !!v.staple })} onDelete=${() => remove(i.id, `${i.name} deleted`)} extra=${() => html`<${Btn} icon="chevron-up" label="Move up" onClick=${() => move(-1)}/><${Btn} icon="chevron-down" label="Move down" onClick=${() => move(1)}/>`}/>`;
+}
+/** Drag items into order. Rows only shift visually until the drop, because moving the held row in the page would end the touch. */
+function ArrangeSheet({ g, onClose }) {
+  const [list, setList] = useState(g.items), [drag, setDrag] = useState(null), ul = useRef(), d = useRef(null);
+  const to = (from, at) => setList(l => { const a = [...l]; a.splice(at, 0, ...a.splice(from, 1)); return a; });
+  const update = () => { const c = d.current, dy = c.y - c.y0 + c.box.scrollTop - c.top0, mid = c.rows[c.from].mid + dy; c.to = c.rows.filter((r, k) => k !== c.from && r.mid < mid).length; setDrag({ from: c.from, to: c.to, dy, h: c.rows[c.from].h }); };
+  const tick = () => { const c = d.current; if (!c) return; const b = c.box.getBoundingClientRect(), step = c.y < b.top + 56 ? -9 : c.y > b.bottom - 56 ? 9 : 0; if (step) { const was = c.box.scrollTop; c.box.scrollTop += step; if (c.box.scrollTop !== was) update(); } c.raf = requestAnimationFrame(tick); };
+  const down = from => e => { if (e.button || d.current) return; e.preventDefault(); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId); const box = ul.current.closest('.sheet-b'); d.current = { from, to: from, y: e.clientY, y0: e.clientY, box, top0: box.scrollTop, rows: [...ul.current.children].map(li => ({ mid: li.offsetTop + li.offsetHeight / 2, h: li.offsetHeight })) }; update(); tick(); };
+  const move = e => { if (d.current) { d.current.y = e.clientY; update(); } };
+  const drop = keep => () => { const c = d.current; if (!c) return; cancelAnimationFrame(c.raf); d.current = null; setDrag(null); if (keep && c.to !== c.from) to(c.from, c.to); };
+  useEffect(() => () => d.current && cancelAnimationFrame(d.current.raf), []);
+  const key = k => e => { const s = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!s) return; e.preventDefault(); if (list[k + s]) to(k, k + s); };
+  const shift = k => !drag ? 0 : k === drag.from ? drag.dy : k > drag.from && k <= drag.to ? -drag.h : k < drag.from && k >= drag.to ? drag.h : 0;
+  const done = () => { const base = Math.min(...g.items.map(i => i.sort || 0)); onClose(); if (list.some((i, n) => i !== g.items[n])) commit(list.map((i, n) => ({ id: i.id, patch: { sort: base + n / 1000 } })), `${g.name} reordered`); };
+  return html`<${Sheet} title=${g.name} onClose=${onClose} foot=${html`<${Btn} kind="main" onClick=${done}>Save order<//><${Btn} onClick=${() => setList([...list].sort((a, b) => a.name.localeCompare(b.name)))}>Sort A to Z<//>`}><p>Drag the dots to put items in the order you reach them.</p>
+    <ul class=${'arrange' + (drag ? ' busy' : '')} ref=${ul}>${list.map((i, k) => html`<li key=${i.id} class=${(drag?.from === k ? 'held' : '') + (i.checked ? ' off' : '')} style=${{ transform: shift(k) ? `translateY(${shift(k)}px)` : '' }}><b>${i.name}</b><button type="button" class="grip" aria-label=${`Move ${i.name}. Use the up and down arrow keys.`} onPointerDown=${down(k)} onPointerMove=${move} onPointerUp=${drop(true)} onPointerCancel=${drop(false)} onKeyDown=${key(k)}><${Icon} n="grip-vertical"/></button></li>`)}</ul><//>`;
 }
 function AisleSheet({ p, items, onClose }) {
   const [s, set] = useState(p.sections || []), [text, setText] = useState(null), [add, setAdd] = useState([]), [off, setOff] = useState(true);
