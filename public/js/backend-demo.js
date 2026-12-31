@@ -26,5 +26,6 @@ export default {
   async addPerson({ name, color }) { await this.write([{ id: uid(), patch: { kind: 'member', name: name.trim(), color, order: 9 } }]); },
   async invite() {},
   async signIn() {}, async signOut() {}, async startHousehold() {},
+  async pushState() { return { state: 'off' }; },
   async pushOn() { throw new Error('Notifications start working once the portal is live and installed on your phone.'); },
 };

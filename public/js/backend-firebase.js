@@ -46,6 +46,12 @@ async function enter(user) {
     if (saved) { if (!store.ready) listen(user, saved); } else changed({ auth: 'wait', error: "You're offline. Open the portal again when you're connected." });
   }
 }
+async function device(reg) {
+  const token = await fb.getToken(fb.getMessaging(app), { vapidKey, serviceWorkerRegistration: reg });
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].slice(0, 10).map(b => b.toString(16).padStart(2, '0')).join('');
+  return { token, id: 'device-' + hash };
+}
+const deviceName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android phone' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'PC' : 'computer'; };
 const MESSAGES = { 'auth/invalid-credential': "Google sign-in is set up with an old key. The portal's owner needs to update the Google client secret in Firebase (auth/invalid-credential).", 'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups and try again.', 'auth/unauthorized-domain': "This web address isn't on the Firebase project's list of authorized domains yet." };
 export default {
   async start() { fb.onAuthStateChanged(auth, enter); },
@@ -96,8 +102,19 @@ export default {
   async pushOn() {
     if (!(await fb.isSupported()) || !('Notification' in self)) throw new Error('On iPhone, add the portal to your Home Screen, open it from there, then try again.');
     if (await Notification.requestPermission() !== 'granted') throw new Error("Notifications are blocked for this app in your device's settings.");
-    const token = await fb.getToken(fb.getMessaging(app), { vapidKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
-    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].slice(0, 10).map(b => b.toString(16).padStart(2, '0')).join('');
-    await this.write([{ id: 'device-' + hash, patch: { kind: 'device', member: store.me?.id || '', token } }]);
+    const { id, token } = await device(await navigator.serviceWorker.ready);
+    await this.write([{ id, patch: { kind: 'device', member: store.me?.id || '', token, name: deviceName() } }]);
+    return { state: 'granted', id };
+  },
+  /** What this device can do now, without asking for anything. `id` is set when it has a push address. */
+  async pushState() {
+    if (!('Notification' in self) || !(await fb.isSupported())) return { state: 'unsupported' };
+    if (Notification.permission === 'denied') return { state: 'blocked' };
+    // Only looks up an address that already exists, so opening Settings never creates one.
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (Notification.permission !== 'granted' || !(await reg?.pushManager.getSubscription())) return { state: 'off' };
+    const { id } = await device(reg), doc = store.docs.find(d => d.id === id);
+    if (doc && !doc.name) await this.write([{ id, patch: { name: deviceName() } }]);
+    return { state: 'granted', id };
   },
 };

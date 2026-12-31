@@ -30,15 +30,42 @@ function Siri() {
   const [tok, setTok] = useState(null), [busy, setBusy] = useState(false);
   const make = async () => { setBusy(true); try { setTok(await call('createVoiceKey', {})); } catch (e) { notify(e.message); } setBusy(false); };
   return html`<section class="set"><h2>Siri</h2><p>Make one Shortcut per phone, then say "Hey Siri, family list" and speak naturally: "milk and eggs", "paper towels to wholesale", "remind me to call the vet by Friday", "mark heartworm pill done".</p>
-  ${tok ? html`<ol class="steps"><li>In Shortcuts, tap + and name it <b>Family list</b>.</li><li>Add <b>Dictate Text</b>.</li><li>Add <b>Get Contents of URL</b> and paste this address:<code>${tok.url}</code><${Btn} icon="copy" onClick=${async () => notify(await copy(tok.url) ? 'Copied' : 'Select the text to copy it')}>Copy address<//></li><li>Set Method to <b>POST</b>, Request Body to <b>JSON</b>, and add two text fields: <b>key</b> with the value below, and <b>text</b> with the <b>Dictated Text</b> variable.<code>${tok.key}</code><${Btn} icon="copy" onClick=${async () => notify(await copy(tok.key) ? 'Copied' : 'Select the text to copy it')}>Copy key<//></li><li>Add <b>Speak Text</b> with <b>Contents of URL</b>.</li></ol><p class="hint">The key is shown once. Making a new one turns the old one off.</p>` : html`<${Btn} icon="mic" disabled=${busy} onClick=${make}>Set up Siri on this phone<//>`}</section>`;
+  ${tok ? html`<ol class="steps"><li>In Shortcuts, tap + and name it <b>Family list</b>.</li><li>Add <b>Dictate Text</b>.</li><li>Add <b>Get Contents of URL</b> and paste this address:<code>${tok.url}</code><${Btn} icon="copy" onClick=${async () => notify(await copy(tok.url) ? 'Copied' : 'Select the text to copy it')}>Copy address<//></li><li>Set Method to <b>POST</b>, Request Body to <b>JSON</b>, and add two text fields: <b>key</b> with the value below, and <b>text</b> with the <b>Dictated Text</b> variable.<code>${tok.key}</code><${Btn} icon="copy" onClick=${async () => notify(await copy(tok.key) ? 'Copied' : 'Select the text to copy it')}>Copy key<//></li><li>Add <b>Speak Text</b> with <b>Contents of URL</b>.</li></ol><p class="hint">The key is shown once. Making a new one turns the old one off.</p>` : html`<${Btn} icon="mic" disabled=${busy} onClick=${make}>Set up Siri on this phone<//><p class="hint">Already working? Leave this alone, because a new key turns your old one off.</p>`}</section>`;
 }
-function Google() {
-  const [list, setList] = useState(null), [busy, setBusy] = useState('');
+const Status = ({ on, children }) => html`<p class=${'status' + (on ? ' on' : '')}><${Icon} n=${on ? 'check' : 'bell'} size=${20}/><span>${children}</span></p>`;
+/** Notifications are set up per device, so this says what is true of the one in your hand. */
+export function Push() {
+  const [st, setSt] = useState({ state: 'checking' }), [busy, setBusy] = useState(false);
+  useEffect(() => { auth.pushState().then(setSt, e => { console.error(e); setSt({ state: 'off' }); }); }, []);
+  const devices = kind('device'), on = st.state === 'granted' && devices.some(d => d.id === st.id), rest = devices.filter(d => !on || d.id !== st.id);
+  const owner = d => members().find(m => m.id === d.member)?.name || 'Someone';
+  const turnOn = async () => { setBusy(true); try { setSt(await auth.pushOn()); notify('Notifications are on for this device'); } catch (e) { notify(e.message); } setBusy(false); };
+  const turnOff = d => remove(d.id, `Notifications are off for ${d.name ? `${owner(d)}'s ${d.name}` : 'that device'}`);
+  return html`<h3>Notifications</h3>${st.state === 'checking' ? html`<p class="hint">Checking this device…</p>` : on ? html`<div class="row-b"><${Status} on>On for this device<//><${Btn} onClick=${() => turnOff(devices.find(d => d.id === st.id))}>Turn off<//></div>`
+    : st.state === 'unsupported' ? html`<${Status}>${/iPhone|iPad/.test(navigator.userAgent) ? 'Off here. Add the portal to your Home Screen and open it from there to turn them on.' : "This browser can't show notifications."}<//>`
+    : st.state === 'blocked' ? html`<${Status}>Blocked on this device. Allow notifications for the portal in its settings.<//>`
+    : html`<${Status}>Off for this device<//><${Btn} icon="bell" disabled=${busy} onClick=${turnOn}>${busy ? 'Turning on…' : 'Turn on for this device'}<//>`}
+   ${rest.length > 0 && html`<p class="hint">${on ? 'Also on for' : 'On for'}</p><ul class="plain">${rest.map(d => html`<li key=${d.id}><span class="line"><span class="grow">${owner(d)}'s ${d.name || 'device'}</span><${Btn} icon="x" label=${`Turn off notifications for ${owner(d)}'s ${d.name || 'device'}`} onClick=${() => turnOff(d)}/></span></li>`)}</ul>`}`;
+}
+export function Google() {
+  const [list, setList] = useState(null), [pick, setPick] = useState([]), [busy, setBusy] = useState('');
   const run = (k, f) => async () => { setBusy(k); try { await f(); } catch (e) { notify(e.message); } setBusy(''); };
-  const load = run('load', async () => setList((await call('listCalendars', {})).calendars));
-  const shown = store.calendars, on = c => shown.some(x => x.id === c.id && x.account === c.account);
-  const flip = c => run('save', async () => { const next = on(c) ? shown.filter(x => !(x.id === c.id && x.account === c.account)) : [...shown, { ...c, color: PEOPLE[shown.length % PEOPLE.length] }]; await call('chooseCalendars', { calendars: next }); });
-  return html`<section class="set"><h2>Google Calendar</h2><p>Connect each account once, then choose which calendars everyone sees. They refresh every 15 minutes.</p><div class="tools"><${Btn} icon="link" onClick=${run('go', async () => { location.href = (await call('googleStart', {})).url; })}>Connect a Google account<//><${Btn} disabled=${!!busy} onClick=${load}>${busy === 'load' ? 'Loading…' : 'Choose calendars'}<//></div>${store.calendarProblem && html`<p class="err">${store.calendarProblem}</p>`}${list && (list.length ? html`<ul class="plain">${list.map(c => html`<li><${Field} f=${{ k: 'cal-' + c.id, label: c.name, type: 'toggle', hint: c.account }} v=${on(c)} set=${flip(c)}/></li>`)}</ul>` : html`<p>No accounts are connected yet.</p>`)}</section>`;
+  const shown = store.calendars, accounts = [...new Set(shown.map(c => c.account))];
+  const load = run('load', async () => { const all = (await call('listCalendars', {})).calendars; setPick(store.calendars.map(c => c.id)); setList(all); });
+  // Coming back from Google's sign-in, go straight to choosing.
+  useEffect(() => { if (sessionStorage.getItem('google-back')) { sessionStorage.removeItem('google-back'); load(); } }, []);
+  const connect = run('go', async () => { const { url } = await call('googleStart', {}); sessionStorage.setItem('google-back', '1'); location.href = url; });
+  const done = run('save', async () => {
+    const next = list.filter(c => pick.includes(c.id)).map(c => ({ ...c, color: shown.find(x => x.id === c.id)?.color || '' })), used = next.map(c => c.color);
+    next.forEach((c, i) => { if (!c.color) used.push(c.color = PEOPLE.find(p => !used.includes(p)) || PEOPLE[i % PEOPLE.length]); });
+    await call('chooseCalendars', { calendars: next }); setList(null); notify('Calendars updated');
+  });
+  const groups = (cals, row) => [...new Set(cals.map(c => c.account))].map(a => html`<h3 key=${a}>${a}</h3><ul class="plain">${cals.filter(c => c.account === a).map(row)}</ul>`);
+  return html`<section class="set"><h2>Google Calendar</h2>${list ? html`${list.length ? html`<p>Turn on the calendars everyone should see.</p>${groups(list, c => html`<li key=${c.id}><${Field} f=${{ k: 'cal-' + c.id, label: c.name, type: 'toggle' }} v=${pick.includes(c.id)} set=${on => setPick(p => on ? [...p, c.id] : p.filter(x => x !== c.id))}/></li>`)}` : html`<p>No Google account is connected yet.</p>`}<div class="tools">${list.length > 0 && html`<${Btn} kind="main" disabled=${!!busy} onClick=${done}>${busy === 'save' ? 'Saving…' : 'Save calendars'}<//>`}<${Btn} disabled=${busy === 'save'} onClick=${() => setList(null)}>${list.length ? 'Cancel' : 'Close'}<//></div>`
+   : shown.length ? html`<${Status} on>Syncing ${plural(shown.length, 'calendar')} from ${plural(accounts.length, 'account')}. They refresh every 15 minutes.<//>${groups(shown, c => html`<li key=${c.id}><span class="line"><span class="dot s" data-c=${c.color}></span>${c.name}</span></li>`)}`
+   : html`<p>Connect an account, then choose which calendars everyone sees.</p>`}
+   ${store.calendarProblem && html`<p class="err">${store.calendarProblem}</p>`}
+   ${!list && html`<div class="tools">${shown.length > 0 && html`<${Btn} icon="pencil" disabled=${!!busy} onClick=${load}>${busy === 'load' ? 'Loading…' : 'Change calendars'}<//>`}<${Btn} icon="link" disabled=${!!busy} onClick=${connect}>${shown.length ? 'Connect another account' : 'Connect a Google account'}<//>${!shown.length && html`<${Btn} disabled=${!!busy} onClick=${load}>${busy === 'load' ? 'Loading…' : 'Choose calendars'}<//>`}</div>`}</section>`;
 }
 function Friends() {
   if (!store.owner) return null;
@@ -46,13 +73,13 @@ function Friends() {
   return html`<section class="set"><h2>Friends</h2><p>Invite a friend to start their own household here. They can't see yours, and you can't see theirs. Send them this page's address after adding them.</p><${AddBar} placeholder="Their Google email" button="Invite" onAdd=${t => { run(t, true); }}/><ul class="plain">${store.invites.map(e => html`<li><span class="line">${e}<${Btn} icon="x" label=${`Remove invite for ${e}`} onClick=${() => run(e, false)}/></span></li>`)}</ul></section>`;
 }
 export function PrefsView() {
-  const s = settings(), set = (k, v) => save('settings', { kind: 'settings', [k]: v }), [m, setM] = useState(null), [busy, setBusy] = useState(false), [add, setAdd] = useState(false);
+  const s = settings(), set = (k, v) => save('settings', { kind: 'settings', [k]: v }), [m, setM] = useState(null), [add, setAdd] = useState(false);
   const backup = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(store.docs, null, 1)], { type: 'application/json' })); a.download = `family-portal-${today()}.json`; a.click(); };
   return html`<${Head} title="Settings"/><main class="wrap sets">
    <section class="set"><h2>Family</h2><ul class="plain">${members().map(x => html`<li><button type="button" class="line" onClick=${() => setM(x)}><span class="who" data-c=${x.color}>${x.name}</span><small>${x.email || ''}</small><${Icon} n="pencil" size=${18}/></button></li>`)}</ul><${Btn} icon="plus" onClick=${() => setAdd(true)}>Add a person<//></section>
    <${Friends}/>
    <section class="set"><h2>Digests</h2><${Field} f=${{ k: 'daily', label: 'Daily digest', type: 'toggle', hint: "Today's events, to-dos, care and dinner" }} v=${s.daily !== false} set=${v => set('daily', v)}/>${s.daily !== false && html`<${Field} f=${{ k: 'dailyAt', label: 'Send at', type: 'time' }} v=${s.dailyAt || '07:00'} set=${v => v && set('dailyAt', v)}/>`}<${Field} f=${{ k: 'weekly', label: 'Weekly digest', type: 'toggle', hint: 'The next 7 days, plus dinners still open' }} v=${s.weekly !== false} set=${v => set('weekly', v)}/>${s.weekly !== false && html`<div class="row2"><${Field} f=${{ k: 'weeklyDay', label: 'Day', type: 'select', options: DAYS.map((d, i) => [String(i), d]) }} v=${String(s.weeklyDay ?? 0)} set=${v => set('weeklyDay', +v)}/><${Field} f=${{ k: 'weeklyAt', label: 'Send at', type: 'time' }} v=${s.weeklyAt || '17:00'} set=${v => v && set('weeklyAt', v)}/></div>`}
-    <${Field} f=${{ k: 'email', label: 'Also send by email', type: 'toggle' }} v=${s.email} set=${v => set('email', v)}/><${Btn} icon="bell" disabled=${busy} onClick=${async () => { setBusy(true); try { await auth.pushOn(); notify('Notifications are on for this device'); } catch (e) { notify(e.message); } setBusy(false); }}>Turn on notifications here<//><p class="hint">On iPhone, first add the portal to your Home Screen and open it from there.</p></section>
+    <${Field} f=${{ k: 'email', label: 'Also send by email', type: 'toggle' }} v=${s.email} set=${v => set('email', v)}/><${Push}/></section>
    <${Google}/><${Siri}/>
    <section class="set"><h2>Your data</h2>${isDemo ? html`<p>This preview keeps its sample data in this browser.</p><${Btn} icon="undo-2" onClick=${async () => (await import('../backend-demo.js')).resetDemo()}>Reset the sample data<//>` : html`<div class="tools"><${Btn} icon="download" onClick=${backup}>Download a backup<//><${Btn} onClick=${() => auth.signOut()}>Sign out<//></div>`}</section></main>
   ${add && html`<${FormSheet} title="Add a person" value=${{ color: 'green' }} saveText="Add" fields=${[{ k: 'name', label: 'Name', need: true }, ...(isDemo ? [] : [{ k: 'email', label: 'Google email', type: 'email', need: true, hint: 'They sign in with this and see everything in your household.' }]), { k: 'color', label: 'Color', type: 'pick', options: PEOPLE.map(c => [c, c.charAt(0).toUpperCase() + c.slice(1), c]) }]} onClose=${() => setAdd(false)} onSave=${v => { auth.addPerson(v).then(() => notify(`${v.name} added`)).catch(e => notify(e.message)); }}/>`}
