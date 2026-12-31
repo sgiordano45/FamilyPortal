@@ -2,6 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import { interpret, taskDone, careDone } from '../public/js/shared/voice.js';
 import { parseItem, parseIngredient, splitItems, norm } from '../public/js/shared/items.js';
 import { guessAisle, sectionFor, readAisles, resort } from '../public/js/shared/aisles.js';
+import { readList, readItem, importOps } from '../public/js/shared/import.js';
 import { STARTERS } from '../public/js/shared/templates.js';
 import { fromHtml, fromText } from '../public/js/shared/recipe.js';
 import { buildDigest, dueDigests } from '../public/js/shared/digest.js';
@@ -46,6 +47,21 @@ test("aisles named the store's way", () => {
   const at = i => sections.find(s => s.id === sectionFor({ sections }, i))?.name || '';
   for (const [i, a] of [['Milk', 'Aisle 15 - Chilled'], ['Eggs', 'Eggs & Nuggets Coolers'], ['Chicken nuggets', 'Eggs & Nuggets Coolers'], ['Chicken', 'MEATS'], ['Chicken broth', 'Aisle 7 - Soup / Sauces / Oil'], ['Peanut butter', 'Aisle 6 - Baking / PB / Spices'], ['Potato chips', 'Aisle 2 - Snacks'], ['Hot dog buns', 'Bread'], ['Dish soap', ''], ['Jelly beans', 'Aisle 2 - Snacks'], ['Diapers', 'Produce / Baby'], ['Widget', '']]) assert.equal(at(i), a, i);
   assert.equal(guessAisle('Coffee beans'), 'drinks'); assert.equal(guessAisle('Black beans'), 'pantry');
+});
+test('bringing in a list from another app', () => {
+  assert.deepEqual(readItem('- Shredded Cheddar x2 (sharp)'), { name: 'Shredded Cheddar', qty: '2', note: 'sharp' });
+  assert.deepEqual(readItem('- Chicken Broth 32oz'), { name: 'Chicken Broth', qty: '32 oz', note: '' });
+  assert.deepEqual(readItem('- Instant potatoes x2 or 3'), { name: 'Instant potatoes', qty: '2 or 3', note: '' });
+  assert.deepEqual(readItem('- Pork loin 1-1.5lb'), { name: 'Pork loin', qty: '1-1.5 lb', note: '' });
+  let n = 0; const id = () => 'n' + n++, list = readList('Groceries\n- Batteries\n- Coffee\n\nPRODUCE &amp; DELI\n- Bananas\n- bananas\n- Milk\nAISLE 9 - PAPER GOODS\nAISLE 12 - DRINKS / COFFEE\n- Soda x2', [], id);
+  assert.deepEqual(list.sections.map(s => s.name), ['PRODUCE & DELI', 'AISLE 9 - PAPER GOODS', 'AISLE 12 - DRINKS / COFFEE']);
+  assert.equal(list.items.length, 5);
+  const have = [{ id: 'milk', name: 'Milk', section: 'dairy', checked: false, sort: 3 }, { id: 'soap', name: 'Napkins', section: 'x', sort: 4 }];
+  const ops = importOps({ id: 'g', sections: [] }, have, list, { newId: id }), by = Object.fromEntries(ops.slice(1).map(o => [o.patch.name || o.id, o.patch])), [produce, paper, drinks] = list.sections.map(s => s.id);
+  assert.deepEqual([by.Batteries.checked, by.Batteries.section, by.Coffee.section], [false, paper, drinks]);
+  assert.deepEqual([by.Bananas.checked, by.Bananas.section, by.Soda.qty], [true, produce, '2']);
+  assert.deepEqual(by.milk, { section: produce }); assert.deepEqual(by.soap, { section: paper }); assert.equal(ops.length, 7);
+  assert.equal(readList('- Produce\n- Dairy', [], id).sections.length, 2);
 });
 test('changing aisles moves items, except ones placed by hand', () => {
   const s = (id, name) => ({ id, name }), before = { sections: [s('p', 'Produce'), s('c', 'Cereal'), s('m', 'Meats'), s('d', 'Drinks'), s('x', 'Chilled')] };
