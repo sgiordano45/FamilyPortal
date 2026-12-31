@@ -20,7 +20,7 @@ const TOPICS = [
   ['drinks', 'coffee,tea,breakfast,cereal,drink,beverage,food', 'coffee,coffee bean,ground coffee,tea,k-cup,hot chocolate,hot cocoa'],
   ['snacks', 'protein,granola,snack,food', 'protein bar,protein powder,granola bar,protein shake'],
   ['snacks', 'applesauce,snack,canned,food', 'applesauce,apple sauce,fruit cup,fruit pouch'],
-  ['snacks', 'snack,chip,cookie,candy,food', 'chips,crackers,cookies,pretzel,popcorn,candy,chocolate,nuts,almonds,cashews,trail mix,fruit snacks,goldfish,gum'],
+  ['snacks', 'snack,chip,cookie,candy,food', 'chips,crackers,cookies,pretzel,popcorn,candy,chocolate,jelly beans,nuts,almonds,cashews,trail mix,fruit snacks,goldfish,gum'],
   ['breakfast', 'cereal,breakfast,food', 'cereal,oatmeal,oats,granola,pancake mix,pancake,syrup,pop-tart,rice krispies'],
   ['pantry', 'baking,pantry,spice,food', 'flour,sugar,baking,baking soda,baking powder,vanilla extract,vanilla,yeast,chocolate chips,cocoa powder,sprinkles,cake mix,brownie mix,frosting,cornstarch,corn starch,evaporated milk,condensed milk,marshmallow'],
   ['pantry', 'pb,peanut,jelly,spread,pantry,baking,food', 'peanut butter,almond butter,nutella,jelly,jam,honey'],
@@ -41,12 +41,12 @@ const TOPICS = [
 function topicFor(name) {
   const n = ' ' + name.toLowerCase().replace(/[^\p{L}\p{N}&' -]+/gu, ' ');
   if (/ frozen /.test(n)) return TOPICS[0];
-  let best = null, end = 0, len = 0;
+  let best = null, start = 0, end = 0;
   for (const t of TOPICS) for (const w of t.words) {
     const at = n.lastIndexOf(' ' + w); if (at < 0) continue;
     const e = at + w.length;
     // Overlapping matches ("dish soap" and "soap") are settled by length, separate ones by which comes last.
-    if (!best || (at >= end ? true : e > end || (e === end && w.length > len))) { best = t; end = e; len = w.length; }
+    if (!best || (at < end && e > start ? w.length > end - start - 1 : at >= end)) { best = t; start = at; end = e + 1; }
   }
   return best;
 }
