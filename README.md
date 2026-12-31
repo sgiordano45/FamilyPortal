@@ -20,7 +20,7 @@ The owner of the Firebase project can still see everyone's data in the Firebase 
 
 Lists, to-dos, recipes and meals work from here. The server adds Siri, Google Calendar, recipe links and digests:
 
-6. **Google Calendar.** In Google Cloud, enable the Google Calendar API for this project and create a web OAuth client with the redirect address `https://us-east1-familyportal-6334d.cloudfunctions.net/googleCallback`. Under Google Auth Platform > Audience, the status must be **In production**, since access expires after 7 days in Testing. Google shows an "unverified app" warning when someone connects, and allows 100 people in total until the app is verified.
+6. **Google Calendar.** In Google Cloud, enable the Google Calendar API for this project and create a web OAuth client with the redirect address `https://us-east1-familyportal-6334d.cloudfunctions.net/googleCallback`. Under Google Auth Platform > Audience, the status must be **In production**, since access expires after 7 days in Testing. Google shows an "unverified app" warning when someone connects, and allows 100 people in total until the app is verified. If this is the same client Firebase uses for sign-in and you replace its secret, also paste the new secret in Firebase under Authentication > Sign-in method > Google > Web SDK configuration, or sign-in fails with `auth/invalid-credential`.
 7. **Email.** In Resend, create a key with sending access only.
 8. **Deploy the server.**
    ```

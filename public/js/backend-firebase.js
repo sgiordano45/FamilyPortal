@@ -46,12 +46,12 @@ async function enter(user) {
     if (saved) { if (!store.ready) listen(user, saved); } else changed({ auth: 'wait', error: "You're offline. Open the portal again when you're connected." });
   }
 }
-const MESSAGES = { 'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups and try again.', 'auth/unauthorized-domain': "This web address isn't on the Firebase project's list of authorized domains yet." };
+const MESSAGES = { 'auth/invalid-credential': "Google sign-in is set up with an old key. The portal's owner needs to update the Google client secret in Firebase (auth/invalid-credential).", 'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups and try again.', 'auth/unauthorized-domain': "This web address isn't on the Firebase project's list of authorized domains yet." };
 export default {
   async start() { fb.onAuthStateChanged(auth, enter); },
   async signIn() {
     try { await fb.signInWithPopup(auth, new fb.GoogleAuthProvider()); }
-    catch (e) { if (!/popup-closed|cancelled/.test(e.code)) throw new Error(MESSAGES[e.code] || `Sign-in didn't work (${e.code || e.message}).`); }
+    catch (e) { console.error(e); if (!/popup-closed|cancelled/.test(e.code)) throw new Error(MESSAGES[e.code] || `Sign-in didn't work (${e.code || e.message}).`); }
   },
   signOut: () => fb.signOut(auth),
   async startHousehold({ name1, name2, email2 }) {
