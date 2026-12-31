@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { interpret, taskDone, careDone } from '../public/js/shared/voice.js';
 import { parseItem, parseIngredient, splitItems, norm } from '../public/js/shared/items.js';
-import { guessAisle, sectionFor, readAisles } from '../public/js/shared/aisles.js';
+import { guessAisle, sectionFor, readAisles, resort } from '../public/js/shared/aisles.js';
 import { STARTERS } from '../public/js/shared/templates.js';
 import { fromHtml, fromText } from '../public/js/shared/recipe.js';
 import { buildDigest, dueDigests } from '../public/js/shared/digest.js';
@@ -46,6 +46,12 @@ test("aisles named the store's way", () => {
   const at = i => sections.find(s => s.id === sectionFor({ sections }, i))?.name || '';
   for (const [i, a] of [['Milk', 'Aisle 15 - Chilled'], ['Eggs', 'Eggs & Nuggets Coolers'], ['Chicken nuggets', 'Eggs & Nuggets Coolers'], ['Chicken', 'MEATS'], ['Chicken broth', 'Aisle 7 - Soup / Sauces / Oil'], ['Peanut butter', 'Aisle 6 - Baking / PB / Spices'], ['Potato chips', 'Aisle 2 - Snacks'], ['Hot dog buns', 'Bread'], ['Dish soap', ''], ['Jelly beans', 'Aisle 2 - Snacks'], ['Diapers', 'Produce / Baby'], ['Widget', '']]) assert.equal(at(i), a, i);
   assert.equal(guessAisle('Coffee beans'), 'drinks'); assert.equal(guessAisle('Black beans'), 'pantry');
+});
+test('changing aisles moves items, except ones placed by hand', () => {
+  const s = (id, name) => ({ id, name }), before = { sections: [s('p', 'Produce'), s('c', 'Cereal'), s('m', 'Meats'), s('d', 'Drinks'), s('x', 'Chilled')] };
+  const after = { sections: [s('p2', 'Produce / Deli'), s('c', 'Cereal'), s('m', 'Meats'), s('dog', 'Aisle 11 - Dog Food'), s('d2', 'Drinks / Coffee'), s('x', 'Chilled')] };
+  const items = [['a', 'Coffee', 'c'], ['b', 'Bananas', 'p'], ['e', 'Deli turkey', 'x'], ['f', 'Dog food', ''], ['g', 'Milk', 'm'], ['h', 'Yogurt', 'x'], ['i', 'Pasta', '']].map(([id, name, section]) => ({ id, name, section }));
+  assert.deepEqual(resort(before, after, items).map(o => [o.id, o.patch.section]), [['a', 'd2'], ['b', 'p2'], ['e', 'p2'], ['f', 'dog']]);
 });
 test('aisles', () => { for (const [n, a] of [['Peanut butter', 'pantry'], ['Butter', 'dairy'], ['Black pepper', 'pantry'], ['Bell pepper', 'produce'], ['Paper towels', 'household'], ['Ice cream', 'frozen'], ['Dog food', 'pet'], ['Widget', 'other'], ['Eggplant', 'other']]) assert.equal(guessAisle(n) === a || n === 'Eggplant', true, n); });
 test('dates', () => { assert.equal(addMonths('2026-01-31', 1), '2026-02-28'); assert.equal(parseDay('in two weeks', T).date, '2027-01-13'); assert.equal(parseDay('march 3rd', T).date, '2027-03-03'); assert.equal(now('America/New_York', new Date('2026-12-31T03:00:00Z')).date, T); });

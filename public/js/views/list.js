@@ -1,7 +1,7 @@
 import { html, useState, useEffect, Head, Btn, Check, Icon, FormSheet, Sheet, AddBar, Empty, plural } from '../ui.js';
 import { store, kind, commit, save, remove, notify, uid } from '../store.js';
 import { interpret } from '../shared/voice.js';
-import { sectionFor, readAisles } from '../shared/aisles.js';
+import { resort, readAisles } from '../shared/aisles.js';
 
 export const itemOps = (portal, text) => interpret(text, store.docs, { me: store.me, defaultPortal: portal.id });
 /** Adds typed text to exactly this list, even when an item's name sounds like another list. */
@@ -55,8 +55,8 @@ export function ItemSheet({ i, p, items, onClose }) {
 function AisleSheet({ p, items, onClose }) {
   const [s, set] = useState(p.sections || []), [text, setText] = useState(null);
   const mv = (i, d) => { const a = [...s]; if (!a[i + d]) return; [a[i], a[i + d]] = [a[i + d], a[i]]; set(a); };
-  const done = () => { const keep = s.map(x => ({ ...x, name: x.name.trim() })).filter(x => x.name); const ids = new Set(keep.map(x => x.id)); const np = { ...p, sections: keep };
-    commit([{ id: p.id, patch: { sections: keep } }, ...items.filter(i => !ids.has(i.section)).map(i => ({ id: i.id, patch: { section: sectionFor(np, i.name) } }))], 'Aisles saved'); onClose(); };
+  const done = () => { const keep = s.map(x => ({ ...x, name: x.name.trim() })).filter(x => x.name); 
+    commit([{ id: p.id, patch: { sections: keep } }, ...resort(p, { ...p, sections: keep }, items)], 'Aisles saved'); onClose(); };
   if (text !== null) return html`<${Sheet} title="Paste your aisles" onClose=${onClose} foot=${html`<${Btn} kind="main" disabled=${!text.trim()} onClick=${() => { set(readAisles(text, s, uid)); setText(null); }}>Use these aisles<//><${Btn} onClick=${() => setText(null)}>Back<//>`}><p>One aisle per line, in the order you walk the store. These replace the current aisles, and you can check them before saving.</p><div class="field"><label for="f-aisles">Aisles</label><textarea id="f-aisles" rows="12" value=${text} onInput=${e => setText(e.target.value)} placeholder=${'Produce\nAisle 1 - Juice\nAisle 2 - Snacks'}></textarea></div><//>`;
-  return html`<${Sheet} title="Aisles, in walking order" onClose=${onClose} foot=${html`<${Btn} kind="main" onClick=${done}>Save aisles<//><${Btn} icon="plus" onClick=${() => set([...s, { id: uid(), name: '' }])}>Add aisle<//>`}><p>Put these in the order you walk the store. Items from an aisle you remove move to the closest match.</p><div class="tools"><${Btn} icon="copy" onClick=${() => setText('')}>Paste a list<//></div><ul class="edit-list">${s.map((x, i) => html`<li key=${x.id}><input aria-label=${`Aisle ${i + 1}`} value=${x.name} placeholder="Aisle 4, Baking" onInput=${e => set(s.with(i, { ...x, name: e.target.value }))}/><${Btn} icon="chevron-up" label="Move up" disabled=${!i} onClick=${() => mv(i, -1)}/><${Btn} icon="chevron-down" label="Move down" disabled=${i === s.length - 1} onClick=${() => mv(i, 1)}/><${Btn} icon="x" label=${`Remove ${x.name}`} onClick=${() => set(s.filter(y => y !== x))}/></li>`)}</ul><//>`;
+  return html`<${Sheet} title="Aisles, in walking order" onClose=${onClose} foot=${html`<${Btn} kind="main" onClick=${done}>Save aisles<//><${Btn} icon="plus" onClick=${() => set([...s, { id: uid(), name: '' }])}>Add aisle<//>`}><p>Put these in the order you walk the store. Items move to the aisle whose name fits best, and ones you placed yourself stay put.</p><div class="tools"><${Btn} icon="copy" onClick=${() => setText('')}>Paste a list<//></div><ul class="edit-list">${s.map((x, i) => html`<li key=${x.id}><input aria-label=${`Aisle ${i + 1}`} value=${x.name} placeholder="Aisle 4, Baking" onInput=${e => set(s.with(i, { ...x, name: e.target.value }))}/><${Btn} icon="chevron-up" label="Move up" disabled=${!i} onClick=${() => mv(i, -1)}/><${Btn} icon="chevron-down" label="Move down" disabled=${i === s.length - 1} onClick=${() => mv(i, 1)}/><${Btn} icon="x" label=${`Remove ${x.name}`} onClick=${() => set(s.filter(y => y !== x))}/></li>`)}</ul><//>`;
 }

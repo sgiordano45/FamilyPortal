@@ -41,6 +41,7 @@ const TOPICS = [
 function topicFor(name) {
   const n = ' ' + name.toLowerCase().replace(/[^\p{L}\p{N}&' -]+/gu, ' ');
   if (/ frozen /.test(n)) return TOPICS[0];
+  if (/ deli /.test(n)) return TOPICS.find(t => t.aisle === 'deli');
   let best = null, start = 0, end = 0;
   for (const t of TOPICS) for (const w of t.words) {
     const at = n.lastIndexOf(' ' + w); if (at < 0) continue;
@@ -51,12 +52,16 @@ function topicFor(name) {
   return best;
 }
 export const guessAisle = name => topicFor(name)?.aisle || 'other';
-const says = (section, word) => (' ' + section.name.toLowerCase().replace(/\bnear\b.*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ')).includes(' ' + word);
+const says = (section, word) => (' ' + section.name.toLowerCase().replace(/\bnear\b.*$/, '').replace(/\b(dog|cat|pet|baby) food\b/g, '$1').replace(/[^\p{L}\p{N}]+/gu, ' ')).includes(' ' + word);
 /** The section for a new item: one whose name fits, else its starting aisle, else a catch-all, else none ("Not sorted yet"). */
 export function sectionFor(portal, name) {
   const s = portal.sections || [], t = topicFor(name);
   for (const w of t?.names || []) { const hit = s.find(x => says(x, w)); if (hit) return hit.id; }
   return (s.find(x => t && x.id === t.aisle) || s.find(x => x.id === 'other' || /^(everything else|other|misc)/i.test(x.name)) || { id: '' }).id;
+}
+/** Where items go when a list's aisles change. Anything someone moved by hand stays put, unless its aisle is gone. */
+export function resort(before, after, items) {
+  return items.map(i => [i, sectionFor(after, i.name)]).filter(([i, to]) => to !== i.section && (!after.sections.some(s => s.id === i.section) || (to && i.section === sectionFor(before, i.name)))).map(([i, section]) => ({ id: i.id, patch: { section } }));
 }
 /** Reads a pasted list of aisles, one per line, and keeps the id of any that are already there. */
 export function readAisles(text, old = [], newId) {
