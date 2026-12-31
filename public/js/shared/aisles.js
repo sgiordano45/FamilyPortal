@@ -1,35 +1,66 @@
-// Starting aisles and a keyword guess for where a new item goes.
+// Starting aisles, and a guess at which aisle a new item belongs in, whatever a store calls its aisles.
 export const GROCERY_AISLES = [
   ['produce', 'Produce'], ['bakery', 'Bakery'], ['deli', 'Deli'], ['meat', 'Meat and seafood'], ['dairy', 'Dairy and eggs'],
   ['pantry', 'Pantry'], ['breakfast', 'Breakfast and cereal'], ['snacks', 'Snacks'], ['drinks', 'Drinks'], ['frozen', 'Frozen'],
   ['household', 'Paper and cleaning'], ['care', 'Pharmacy and personal care'], ['pet', 'Pet'], ['other', 'Everything else'],
 ].map(([id, name]) => ({ id, name }));
 
-const WORDS = {
-  frozen: 'frozen,ice cream,popsicle,waffles,tater tots,sorbet,ice pops',
-  pet: 'dog,cat food,cat litter,kibble,puppy,chew toy,poop bags',
-  household: 'paper towel,toilet paper,napkin,trash bag,garbage bag,dish soap,detergent,sponge,bleach,cleaner,foil,plastic wrap,ziploc,parchment,dishwasher,laundry,batteries,light bulb,wipes,tissues,dryer sheets',
-  care: 'shampoo,conditioner,toothpaste,toothbrush,floss,deodorant,soap,lotion,sunscreen,razor,vitamin,ibuprofen,tylenol,advil,band-aid,bandage,medicine,cotton',
-  drinks: 'juice,soda,seltzer,sparkling,coffee,tea,beer,wine,lemonade,gatorade,kombucha,water',
-  breakfast: 'cereal,oatmeal,oats,granola,pancake,syrup,pop-tart',
-  snacks: 'chips,crackers,cookies,pretzel,popcorn,candy,chocolate,nuts,almonds,trail mix,granola bar,fruit snacks,goldfish',
-  pantry: 'rice,pasta,spaghetti,flour,sugar,oil,vinegar,sauce,salsa,ketchup,mustard,mayo,canned,beans,lentil,broth,stock,peanut butter,jelly,jam,honey,spice,black pepper,salt,cumin,paprika,oregano,cinnamon,chili powder,baking,vanilla,yeast,tomato paste,crushed tomato,diced tomato,coconut milk,noodles,quinoa,taco shells,breadcrumbs,soup',
-  meat: 'chicken,beef,pork,turkey,bacon,sausage,steak,fish,salmon,shrimp,tuna steak,cod,lamb,ribs,hot dogs,ground',
-  deli: 'deli,ham,salami,prosciutto,hummus,rotisserie,sliced turkey,pepperoni',
-  dairy: 'milk,eggs,egg,butter,cheese,yogurt,cream,half and half,creamer,sour cream,cheddar,mozzarella,parmesan,feta',
-  bakery: 'bread,bagel,bun,roll,tortilla,pita,muffin,croissant,cake,baguette,english muffin',
-  produce: 'apple,banana,orange,lemon,lime,berries,strawberr,blueberr,raspberr,grape,avocado,tomato,potato,onion,garlic,shallot,lettuce,spinach,kale,salad,arugula,cucumber,pepper,carrot,celery,broccoli,cauliflower,zucchini,squash,mushroom,corn,cilantro,parsley,basil,ginger,scallion,green onion,pear,peach,melon,mango,pineapple,herbs,asparagus,green beans,cabbage,jalape',
-};
-// The longest matching keyword wins, so "peanut butter" is pantry and "butter" is dairy.
-export function guessAisle(name) {
-  const n = ' ' + name.toLowerCase();
-  let best = 'other', len = 0;
-  for (const [id, list] of Object.entries(WORDS)) for (const w of list.split(',')) if (w.length > len && n.includes(' ' + w)) { best = id; len = w.length; }
+// [starting aisle, words an aisle's name might use (best first), item words]
+const TOPICS = [
+  ['frozen', 'frozen,freezer,ice cream', 'frozen,ice cream,popsicle,waffles,tater tots,sorbet,ice pops,ice,pizza rolls,french fries'],
+  ['frozen', 'nugget,frozen,freezer', 'nugget,chicken tenders,fish sticks'],
+  ['pet', 'pet,dog,cat,household', 'dog,cat food,cat litter,cat treats,kibble,puppy,chew toy,poop bags'],
+  ['household', 'baby,household', 'diaper,baby wipes,baby food,formula,pacifier,baby'],
+  ['household', 'paper,household,cleaning', 'paper towel,toilet paper,napkin,paper plate,plastic cup,plastic fork,trash bag,garbage bag,foil,plastic wrap,ziploc,sandwich bags,freezer bags,parchment,tissues'],
+  ['household', 'cleaning,household,laundry,paper', 'dish soap,detergent,sponge,bleach,cleaner,dishwasher,laundry,batteries,light bulb,wipes,dryer sheets,fabric softener,dish tabs,magic eraser'],
+  ['care', 'tampon,feminine,toiletr,personal care,pharmac', 'tampon,maxi pads,pantiliner,menstrual'],
+  ['care', 'toiletr,med,pharmac,personal care,health', 'shampoo,conditioner,toothpaste,toothbrush,mouthwash,floss,deodorant,soap,body wash,lotion,sunscreen,razor,shaving cream,vitamin,ibuprofen,tylenol,advil,allergy,cough drops,band-aid,bandage,medicine,cotton,q-tips'],
+  ['drinks', 'juice,drink,beverage,food', 'juice,juice box,lemonade,apple cider'],
+  ['drinks', 'drink,beverage,soda,food', 'soda,seltzer,sparkling water,coke,ginger ale,beer,wine,gatorade,kombucha,water,iced tea'],
+  ['drinks', 'coffee,tea,breakfast,cereal,drink,beverage,food', 'coffee,coffee bean,ground coffee,tea,k-cup,hot chocolate,hot cocoa'],
+  ['snacks', 'protein,granola,snack,food', 'protein bar,protein powder,granola bar,protein shake'],
+  ['snacks', 'applesauce,snack,canned,food', 'applesauce,apple sauce,fruit cup,fruit pouch'],
+  ['snacks', 'snack,chip,cookie,candy,food', 'chips,crackers,cookies,pretzel,popcorn,candy,chocolate,nuts,almonds,cashews,trail mix,fruit snacks,goldfish,gum'],
+  ['breakfast', 'cereal,breakfast,food', 'cereal,oatmeal,oats,granola,pancake mix,pancake,syrup,pop-tart,rice krispies'],
+  ['pantry', 'baking,pantry,spice,food', 'flour,sugar,baking,baking soda,baking powder,vanilla extract,vanilla,yeast,chocolate chips,cocoa powder,sprinkles,cake mix,brownie mix,frosting,cornstarch,corn starch,evaporated milk,condensed milk,marshmallow'],
+  ['pantry', 'pb,peanut,jelly,spread,pantry,baking,food', 'peanut butter,almond butter,nutella,jelly,jam,honey'],
+  ['pantry', 'spice,seasoning,baking,pantry,food', 'spice,seasoning,black pepper,salt,cumin,paprika,oregano,cinnamon,chili powder,garlic powder,onion powder,bay leaves'],
+  ['pantry', 'sauce,oil,condiment,soup,pantry,food', 'oil,cooking spray,vinegar,sauce,salsa,ketchup,mustard,mayo,relish,pickles,olives,dressing,marinade,tomato paste,crushed tomato,diced tomato,canned tomato'],
+  ['pantry', 'soup,canned,side,pantry,food', 'soup,broth,stock,bouillon,canned,coconut milk,stuffing,mashed potatoes,gravy,mac and cheese,macaroni and cheese,ramen'],
+  ['pantry', 'pasta,rice,bean,pantry,food', 'rice,pasta,spaghetti,penne,noodles,beans,lentil,chickpeas,quinoa,couscous,taco shells,breadcrumbs'],
+  ['meat', 'meat,butcher,seafood,food', 'chicken,beef,pork,turkey,bacon,sausage,steak,fish,salmon,shrimp,tuna steak,cod,lamb,ribs,hot dogs,ground,meatballs'],
+  ['deli', 'deli,lunch,chilled,refrigerat,meat,food', 'deli,ham,salami,prosciutto,hummus,rotisserie chicken,sliced turkey,lunch meat,cold cuts,pepperoni'],
+  ['dairy', 'egg,dairy,chilled,refrigerat,food', 'eggs,egg,egg whites'],
+  ['dairy', 'dairy,milk,cheese,yogurt,chilled,refrigerat,cooler,food', 'milk,butter,cheese,yogurt,cream,half and half,creamer,sour cream,cheddar,mozzarella,parmesan,feta,cottage cheese,cream cheese,whipped cream'],
+  ['bakery', 'thomas,entenmann,bakery,bread,food', 'bagel,english muffin,muffin,donut,doughnut,cake,croissant,danish'],
+  ['bakery', 'bread,bakery,food', 'bread,bun,roll,tortilla,pita,baguette,naan,wraps'],
+  ['produce', 'produce,fruit,vegetable,veg,food', 'apple,banana,orange,lemon,lime,berries,strawberr,blueberr,raspberr,grape,avocado,tomato,potato,onion,garlic,shallot,lettuce,spinach,kale,salad,arugula,cucumber,pepper,carrot,celery,broccoli,cauliflower,zucchini,squash,mushroom,corn,cilantro,parsley,basil,ginger,scallion,green onion,pear,peach,melon,watermelon,mango,pineapple,herbs,asparagus,green beans,cabbage,jalape,eggplant,cherries,plum,kiwi'],
+].map(([aisle, names, words]) => ({ aisle, names: names.split(','), words: words.split(',') }));
+
+/** The word that ends last says what a thing is ("chicken broth" is broth), and a longer match beats a shorter one ("peanut butter" isn't butter). */
+function topicFor(name) {
+  const n = ' ' + name.toLowerCase().replace(/[^\p{L}\p{N}&' -]+/gu, ' ');
+  if (/ frozen /.test(n)) return TOPICS[0];
+  let best = null, end = 0, len = 0;
+  for (const t of TOPICS) for (const w of t.words) {
+    const at = n.lastIndexOf(' ' + w); if (at < 0) continue;
+    const e = at + w.length;
+    // Overlapping matches ("dish soap" and "soap") are settled by length, separate ones by which comes last.
+    if (!best || (at >= end ? true : e > end || (e === end && w.length > len))) { best = t; end = e; len = w.length; }
+  }
   return best;
 }
-/** The section for a new item: the guessed one if that list has it, or the list's last. */
+export const guessAisle = name => topicFor(name)?.aisle || 'other';
+const says = (section, word) => (' ' + section.name.toLowerCase().replace(/\bnear\b.*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ')).includes(' ' + word);
+/** The section for a new item: one whose name fits, else its starting aisle, else a catch-all, else none ("Not sorted yet"). */
 export function sectionFor(portal, name) {
-  const s = portal.sections || [];
-  const g = guessAisle(name);
-  return (s.find(x => x.id === g) || s.at(-1) || { id: '' }).id;
+  const s = portal.sections || [], t = topicFor(name);
+  for (const w of t?.names || []) { const hit = s.find(x => says(x, w)); if (hit) return hit.id; }
+  return (s.find(x => t && x.id === t.aisle) || s.find(x => x.id === 'other' || /^(everything else|other|misc)/i.test(x.name)) || { id: '' }).id;
+}
+/** Reads a pasted list of aisles, one per line, and keeps the id of any that are already there. */
+export function readAisles(text, old = [], newId) {
+  const seen = new Set();
+  return text.split(/\n/).map(l => l.replace(/^\s*(?:[-*•+]|\[ ?\])\s+/, '').trim().slice(0, 80)).filter(l => l && !seen.has(l.toLowerCase()) && seen.add(l.toLowerCase()))
+    .map(name => ({ id: old.find(o => o.name.trim().toLowerCase() === name.toLowerCase())?.id || newId(), name }));
 }

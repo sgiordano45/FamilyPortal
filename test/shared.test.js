@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { interpret, taskDone, careDone } from '../public/js/shared/voice.js';
 import { parseItem, parseIngredient, splitItems, norm } from '../public/js/shared/items.js';
-import { guessAisle } from '../public/js/shared/aisles.js';
+import { guessAisle, sectionFor, readAisles } from '../public/js/shared/aisles.js';
 import { STARTERS } from '../public/js/shared/templates.js';
 import { fromHtml, fromText } from '../public/js/shared/recipe.js';
 import { buildDigest, dueDigests } from '../public/js/shared/digest.js';
@@ -39,6 +39,12 @@ test('items', () => {
   assert.deepEqual(parseIngredient('2 large eggs'), { name: 'Eggs', qty: '2' });
   assert.deepEqual(splitItems('half and half and bread'), ['half and half', 'bread']);
   assert.equal(norm('Tomatoes'), norm('tomato')); assert.equal(norm('berries'), norm('Berry')); assert.equal(norm('Limes'), norm('lime'));
+});
+test("aisles named the store's way", () => {
+  let n = 0; const old = [{ id: 'keep', name: 'Meats' }], sections = readAisles('- Produce / Baby\nAisle 1 - Applesauce & Juices\n\nAisle 2 - Snacks\nMEATS\nAisle 6 - Baking / PB / Spices\nAisle 7 - Soup / Sauces / Oil\nEggs & Nuggets Coolers\nAisle 13 - Snacks Near Dairy\nAisle 15 - Chilled\nBread\nBread', old, () => 'n' + n++);
+  assert.equal(sections.length, 10); assert.equal(sections[3].id, 'keep');
+  const at = i => sections.find(s => s.id === sectionFor({ sections }, i))?.name || '';
+  for (const [i, a] of [['Milk', 'Aisle 15 - Chilled'], ['Eggs', 'Eggs & Nuggets Coolers'], ['Chicken nuggets', 'Eggs & Nuggets Coolers'], ['Chicken', 'MEATS'], ['Chicken broth', 'Aisle 7 - Soup / Sauces / Oil'], ['Peanut butter', 'Aisle 6 - Baking / PB / Spices'], ['Potato chips', 'Aisle 2 - Snacks'], ['Hot dog buns', 'Bread'], ['Black beans', ''], ['Coffee beans', ''], ['Diapers', 'Produce / Baby'], ['Widget', '']]) assert.equal(at(i), a, i);
 });
 test('aisles', () => { for (const [n, a] of [['Peanut butter', 'pantry'], ['Butter', 'dairy'], ['Black pepper', 'pantry'], ['Bell pepper', 'produce'], ['Paper towels', 'household'], ['Ice cream', 'frozen'], ['Dog food', 'pet'], ['Widget', 'other'], ['Eggplant', 'other']]) assert.equal(guessAisle(n) === a || n === 'Eggplant', true, n); });
 test('dates', () => { assert.equal(addMonths('2026-01-31', 1), '2026-02-28'); assert.equal(parseDay('in two weeks', T).date, '2027-01-13'); assert.equal(parseDay('march 3rd', T).date, '2027-03-03'); assert.equal(now('America/New_York', new Date('2026-12-31T03:00:00Z')).date, T); });
