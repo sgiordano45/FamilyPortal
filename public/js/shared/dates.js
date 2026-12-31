@@ -38,6 +38,7 @@ export function short(d, from) {
   return `${MONTHS[m - 1].slice(0, 3)} ${n}${from && !from.startsWith(String(y)) ? ', ' + y : ''}`;
 }
 export const long = d => `${DAYS[weekday(d)]}, ${MONTHS[+d.slice(5, 7) - 1]} ${+d.slice(8)}`;
+export const longDate = d => `${MONTHS[+d.slice(5, 7) - 1]} ${+d.slice(8)}, ${d.slice(0, 4)}`;
 export function clock(t) {
   if (!t) return '';
   const [h, m] = t.split(':').map(Number);

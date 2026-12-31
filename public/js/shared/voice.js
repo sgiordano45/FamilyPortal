@@ -2,6 +2,7 @@
 import { parseDay, label, addUnit, today as todayIn } from './dates.js';
 import { splitItems, parseItem, norm } from './items.js';
 import { sectionFor } from './aisles.js';
+import { petsOf, petFor, noun } from './pets.js';
 
 export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('');
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -40,6 +41,23 @@ export function addItem(docs, portal, { name, qty = '', note = '' }, by) {
   const sort = Math.max(0, ...docs.filter(d => d.kind === 'item' && d.portal === portal.id).map(d => d.sort || 0)) + 1;
   return { id: uid(), patch: { kind: 'item', portal: portal.id, name, qty, note, section, checked: false, staple: false, sort, by: by || '' } };
 }
+/** Finds the care items someone means, by name and by pet: "Luna's heartworm pill", "heartworm pill for both dogs". */
+function findCare(said, docs, cares, today) {
+  const pets = of(docs, 'portal').filter(p => cares.some(c => c.portal === p.id)).flatMap(p => petsOf(docs, p));
+  let t = ` ${said} `.replace(/\s+(?:as\s+)?(?:done|completed?|given|finished)(?=\s+(?:for|to)\s)/i, '');
+  const named = pets.filter(x => { const re = new RegExp(`\\s(?:(?:for|to|and)\\s+)?${esc(x.name)}(?:'s|s'|s|')?(?=[\\s,])`, 'i'); const hit = re.test(t); if (hit) t = t.replace(re, ' '); return hit; });
+  const every = /\s(?:(?:for|to)\s+)?(?:both|all|each|every)(?:\s+of)?(?:\s+(?:the|my|our|your))?\s+(?:dog|pet|one|them)s?(?:'s?)?(?=\s)|\s(?:for|to)\s+(?:both|all|each|everyone)(?=\s)/i, all = every.test(t);
+  t = t.replace(every, ' ').replace(/^\s*(?:and|,|for|to)\s+/i, ' ').replace(/^\s*(?:his|her|their|the|a|an)\s+/i, ' ').replace(/\s+(?:and|for|to)\s*$/i, ' ');
+  const want = norm(t); if (!want) return { hits: [] };
+  const exact = cares.filter(c => norm(c.name) === want), near = exact.length ? exact : cares.filter(c => norm(c.name).includes(want));
+  if (!near.length) return { hits: [] };
+  const same = near.filter(c => norm(c.name) === norm(near[0].name));
+  if (named.length) return { hits: same.filter(c => { const x = petFor(docs, c); return !x || x.id === 'all' || named.some(n => n.id === x.id); }), named };
+  if (all || same.length === 1) return { hits: same };
+  // Same job for several pets and none named: it's clear only if just one of them is due.
+  const due = same.filter(c => c.next <= today);
+  return due.length === 1 ? { hits: due } : { hits: [], ask: same };
+}
 /** Marks a recurring care item done and rolls it to its next date. */
 export function careDone(c, date, by) {
   return { last: date, lastBy: by || '', next: addUnit(date, c.every || 1, c.unit || 'day'), log: [{ date, by: by || '' }, ...(c.log || [])].slice(0, 40) };
@@ -67,8 +85,12 @@ export function interpret(input, docs, { me = null, defaultPortal = null, today 
   if (done) {
     const want = norm(done[1]);
     const hit = list => list.find(d => norm(d.name || d.title) === want) || list.find(d => want && norm(d.name || d.title).includes(want));
-    const c = hit(of(docs, 'care').filter(d => shown(d.portal)));
-    if (c) { const patch = careDone(c, today, me?.id); return { ops: [{ id: c.id, patch }], portal: c.portal, speech: `Logged ${c.name}. Next one is ${label(patch.next, today)}.` }; }
+    const cares = of(docs, 'care').filter(d => shown(d.portal)), { hits, ask } = findCare(done[1], docs, cares, today);
+    if (ask) return none(`Which ${noun(docs.find(d => d.id === ask[0].portal))}? Say it again with ${ask.map(c => petFor(docs, c)?.name).filter(Boolean).join(' or ')}, or say all of them.`);
+    if (hits.length) {
+      const ops = hits.map(c => ({ id: c.id, patch: careDone(c, today, me?.id) })), who = hits.map(c => petFor(docs, c)).filter(x => x && x.id !== 'all').map(x => x.name);
+      return { ops, portal: hits[0].portal, speech: `Logged ${hits[0].name}${who.length ? ` for ${say(who)}` : ''}. Next one is ${label(ops[0].patch.next, today)}.` };
+    }
     const t = hit(of(docs, 'task').filter(d => !d.done && shown(d.portal)));
     if (t) return { ops: [{ id: t.id, patch: taskDone(t, today, me?.id) }], portal: t.portal, speech: `Marked ${t.title} done.` };
     const i = hit(of(docs, 'item').filter(d => !d.checked && shown(d.portal)));

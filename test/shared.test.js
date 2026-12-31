@@ -3,6 +3,7 @@ import { interpret, taskDone, careDone } from '../public/js/shared/voice.js';
 import { parseItem, parseIngredient, splitItems, norm } from '../public/js/shared/items.js';
 import { guessAisle, sectionFor, readAisles, resort } from '../public/js/shared/aisles.js';
 import { readList, readItem, importOps } from '../public/js/shared/import.js';
+import { petsOf, petFor, savePetOps } from '../public/js/shared/pets.js';
 import { STARTERS } from '../public/js/shared/templates.js';
 import { fromHtml, fromText } from '../public/js/shared/recipe.js';
 import { buildDigest, dueDigests } from '../public/js/shared/digest.js';
@@ -47,6 +48,23 @@ test("aisles named the store's way", () => {
   const at = i => sections.find(s => s.id === sectionFor({ sections }, i))?.name || '';
   for (const [i, a] of [['Milk', 'Aisle 15 - Chilled'], ['Eggs', 'Eggs & Nuggets Coolers'], ['Chicken nuggets', 'Eggs & Nuggets Coolers'], ['Chicken', 'MEATS'], ['Chicken broth', 'Aisle 7 - Soup / Sauces / Oil'], ['Peanut butter', 'Aisle 6 - Baking / PB / Spices'], ['Potato chips', 'Aisle 2 - Snacks'], ['Hot dog buns', 'Bread'], ['Dish soap', ''], ['Jelly beans', 'Aisle 2 - Snacks'], ['Diapers', 'Produce / Baby'], ['Widget', '']]) assert.equal(at(i), a, i);
   assert.equal(guessAisle('Coffee beans'), 'drinks'); assert.equal(guessAisle('Black beans'), 'pantry');
+});
+const apply = (d, ops) => { const m = new Map(d.map(x => [x.id, x])); for (const { id, patch, del } of ops) { if (del) { m.delete(id); continue; } const x = { ...m.get(id), ...patch, id }; for (const k in patch) if (patch[k] === null) delete x[k]; m.set(id, x); } return [...m.values()]; };
+test('several dogs in one portal', () => {
+  let n = 0; const newId = () => 'p' + n++, old = docs.map(d => d.id === 'dog' ? { ...d, info: { petName: 'Rex', vet: 'Dr. Lee', weight: '60 lb' } } : d), dog = d => d.find(x => x.id === 'dog');
+  assert.equal(petsOf(old, dog(old))[0].name, 'Rex'); assert.equal(petFor(old, old.find(d => d.id === 'hw')), null);
+  let d = apply(old, savePetOps(old, dog(old), { name: 'Luna', color: 'coral', info: { vet: 'Dr. Lee' } }, { copyFrom: petsOf(old, dog(old))[0].id, newId }));
+  assert.deepEqual(petsOf(d, dog(d)).map(x => [x.name, x.info.vet]), [['Rex', 'Dr. Lee'], ['Luna', 'Dr. Lee']]); assert.equal(dog(d).info, undefined);
+  const hw = d.filter(x => x.kind === 'care'); assert.deepEqual(hw.map(c => petFor(d, c).name), ['Rex', 'Luna']); assert.equal(d.find(x => x.id === 'hw').next, T);
+  assert.deepEqual(buildDigest(d, [], { today: T }).sections.find(s => s.id === 'care').lines.map(l => l.text), ['Rex: Heartworm pill', 'Luna: Heartworm pill']);
+  const luna = hw[1].id, go = t => interpret(t, d, { today: T }), ids = t => go(t).ops.map(o => o.id);
+  for (const t of ["mark Luna's heartworm pill done", 'mark heartworm pill for Luna as done', 'gave Luna her heartworm pill', 'log heartworm pill for luna', 'mark Lunas heartworm pill done']) assert.deepEqual(ids(t), [luna], t);
+  for (const t of ['mark heartworm pill done for both dogs', 'gave both dogs their heartworm pill', 'log heartworm pill for both', "mark Rex and Luna's heartworm pills done"]) assert.deepEqual(ids(t), ['hw', luna], t);
+  assert.match(go('mark heartworm pill done').speech, /^Which dog\? Say it again with Rex or Luna/); assert.match(go("mark Luna's heartworm pill done").speech, /for Luna/);
+  d = apply(d, [{ id: 'hw', patch: { next: '2027-01-30' } }]); assert.deepEqual(ids('mark heartworm pill done'), [luna]);
+  d = apply(d, [{ id: 'bf', patch: { kind: 'care', portal: 'dog', pet: 'all', name: 'Breakfast', every: 1, unit: 'day', next: T } }]); assert.deepEqual(ids('log breakfast'), ['bf']); assert.deepEqual(ids('log breakfast for Rex'), ['bf']);
+  const first = savePetOps(old, dog(old), { id: petsOf(old, dog(old))[0].id, name: 'Rexy', color: 'blue', info: { weight: '61 lb' } }, { newId }), e = apply(old, first);
+  assert.deepEqual(petsOf(e, dog(e)).map(x => [x.name, x.info.weight]), [['Rexy', '61 lb']]);
 });
 test('bringing in a list from another app', () => {
   assert.deepEqual(readItem('- Shredded Cheddar x2 (sharp)'), { name: 'Shredded Cheddar', qty: '2', note: 'sharp' });

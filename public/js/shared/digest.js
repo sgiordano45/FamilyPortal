@@ -1,4 +1,5 @@
 // The same digest feeds the Today screen, the phone notification and the email.
+import { careName } from './pets.js';
 import { addDays, diffDays, label, inline, long, clock, today as todayIn } from './dates.js';
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -25,7 +26,7 @@ export function buildDigest(docs, events, { kind = 'daily', me = null, today = t
   add('tasks', 'To do', due.map(t => ({ id: t.id, text: t.title, meta: [when(t.due), t.who && (t.who === me?.id ? 'you' : names[t.who])].filter(Boolean).join(', '), late: t.due < today })));
 
   const care = of('care').filter(c => c.next && c.next <= last).sort((a, b) => a.next.localeCompare(b.next));
-  add('care', 'Care', care.map(c => ({ id: c.id, text: c.name, meta: [when(c.next), portals[c.portal]?.name].join(', '), late: c.next < today })));
+  add('care', 'Care', care.map(c => ({ id: c.id, text: careName(docs, c), meta: [when(c.next), portals[c.portal]?.name].join(', '), late: c.next < today })));
 
   const meals = docs.filter(d => d.kind === 'meal' && d.date >= today && d.date <= last && d.slot === 'dinner').sort((a, b) => a.date.localeCompare(b.date));
   add('meals', weekly ? 'Dinners' : 'Dinner tonight', meals.map(m => ({ text: m.title, meta: weekly ? label(m.date, today) : '' })));
